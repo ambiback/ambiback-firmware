@@ -449,9 +449,9 @@ void EEPROMHelper::LoadSettings() {
   global::SetCamWhiteActivationTreshold(bValue, false);
 
   /* Read CamAdptChPer */
-  bValue = (byte) g_Preferences.getChar("CamAdptChPer", (char) CAM_WHITE_AEC_CHANGEPERC);
-  _DBGPRINTF_VERBOSE(PSTR("EEPROMHelper: LoadSettings CamAdptChPer=%d\n"), bValue);
-  global::SetCamAdaptiveChangeDelay(bValue, false);
+  iValue = g_Preferences.getInt("CamAdptChPer", CAM_WHITE_AEC_CHANGEPERC);
+  _DBGPRINTF_VERBOSE(PSTR("EEPROMHelper: LoadSettings CamAdptChPer=%d\n"), iValue);
+  global::SetCamAdaptiveChangePercent(iValue, false);
 
   /* Read CamBeWhiteThr */
   bValue = (byte) g_Preferences.getChar("CamBeWhiteThr", (char) CAM_ADPT_BEFORE_ACT);

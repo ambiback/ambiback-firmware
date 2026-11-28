@@ -260,7 +260,7 @@ public:
   inline static int GetCamPerformance(void) { return m_iCamPerformance; };
   static int GetCamPerformanceFrameTime(void);
   static void SetCamResolution(int iIndex) { global::SetCamResolution(iIndex, true); }; 
-  static void SetCamResolution(int iIndex, bool bEpprom) { global::SetCamResolution(iIndex, true, true); }; 
+  static void SetCamResolution(int iIndex, bool bEpprom) { global::SetCamResolution(iIndex, bEpprom, true); }; 
   static void SetCamResolution(int iIndex, bool bEpprom, bool bStoreVal);
   inline static int GetCamResolution(void) { return m_iCamIndex; };
   static void SetCamFreq(int iIndex) { global::SetCamFreq(iIndex, true); }; 

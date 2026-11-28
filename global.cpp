@@ -904,6 +904,9 @@ void global::DeInitCam(){
   using namespace esp32cam;
   _DBGPRINTF(PSTR("global:DeInitCam:ENTER\n"));
   
+  // Nobody may start to use the camera from now on
+  global::m_bCameraOK = false;
+
   // DeInit Device Cam
   Camera.end();
   _DBGPRINTF(PSTR("global:DeInitCam:Camera deinit Status=%#08x(%s) ESP32_DEVICE_TYPE=%d\n"), Camera.lastEspErr, (global::m_bCameraOK ? "OK" : esp_err_to_name(Camera.lastEspErr)), ESP32_DEVICE_TYPE);
@@ -1061,7 +1064,7 @@ int global::GetCamFreqMhz(void) {
       break;
     case FREQ_18:
       iMhz = 18;
-      iMhz;
+      break;
     case FREQ_20:
       iMhz = 20;
       break;
@@ -1102,7 +1105,7 @@ void global::SetCamFreq(int iNew, bool bEpprom) {
   }
 }
 void global::SetCamFrameBuffer(int iNew, bool bEpprom) {
-  if (iNew > 0 && iNew < (psramFound() ? CAM_BUFFER_COUNT_MAX : CAM_BUFFER_COUNT)) {
+  if (iNew > 0 && iNew <= (psramFound() ? CAM_BUFFER_COUNT_MAX : CAM_BUFFER_COUNT)) {
     global::m_iCamFrameBuffer = iNew;
 
     // Write to EEPROM
@@ -1225,6 +1228,9 @@ void global::SetCamMinPixelAmount(byte bNew, bool bEpprom) {
   // Write to EEPROM
   if (bEpprom)
     global::m_pEepromHelper->SetSettingByte("CamMinPixelAmnt", bNew);
+  // Part of the sector geometry
+  if (global::m_pCamProcessor != NULL)
+    global::m_pCamProcessor->setCameraPointsUpdated(true);
   _DBGPRINTF_VERBOSE(PSTR("global:SetCamMinPixelAmount to %d\n"), global::m_bCamMinPixelAmount);
 }
 void global::SetCamBlackRemoveThreshold(byte bNew, bool bEpprom) {
@@ -1347,8 +1353,16 @@ void global::SetCamWbMode(int iNew, bool bEpprom) {
   if (esp32cam::Camera.changeWbMode(iNew)) {
     _DBGPRINTF_VERBOSE(PSTR("global:SetCamWbMode:Change SUCCESS\n"));
     // Write to EEPROM
-    if (bEpprom)
-      global::m_pEepromHelper->SetSettingInt(CAM_WBMODE_START, iNew);
+    if (bEpprom) {
+      // Same keys as used by SetCamPreset
+      if (global::m_iCamPreset != CAM_custom) {
+        char szSettingID[ESP32_PREF_KEYMAX];
+        snprintf_P(szSettingID, ESP32_PREF_KEYMAX, PSTR("CamWbMode%d"), global::m_iCamPreset);
+        global::m_pEepromHelper->SetSettingInt(&szSettingID[0], iNew);
+      } else {
+        global::m_pEepromHelper->SetSettingInt(CAM_WBMODE_START, iNew);
+      }
+    }
   } else {
     _DBGPRINTF(PSTR("global:SetCamWbMode:Change FAIL\n"));
   }

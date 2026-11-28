@@ -3,9 +3,23 @@
 #include <esp_camera.h>
 #include <sensor.h>
 
+#include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
+
 namespace esp32cam {
 
+// Sensor registers are written by several tasks (web, camera, loop). Most functions need more than
+// one register access and the OV2640 driver remembers the selected register bank, so only one task
+// may talk to the sensor at a time. Recursive: functions here call each other.
+static SemaphoreHandle_t sensorMutex() {
+  static SemaphoreHandle_t mutex = xSemaphoreCreateRecursiveMutex();
+  return mutex;
+}
+SensorLock::SensorLock() { xSemaphoreTakeRecursive(sensorMutex(), portMAX_DELAY); }
+SensorLock::~SensorLock() { xSemaphoreGiveRecursive(sensorMutex()); }
+
 #define CAM_SENSOR_CALL(f, ...) do { \
+  SensorLock lock; \
   sensor_t* s = esp_camera_sensor_get(); \
   if (!s || !s->f) return false; \
   return s->f(s, __VA_ARGS__) == 0; \
@@ -13,6 +27,7 @@ namespace esp32cam {
 
 // Same argument mapping as the AmbiBack esp32cam fork: pre is passed as root.
 bool CameraClass::changePll(int mul, int pre, int pclk) {
+  SensorLock lock;
   sensor_t* s = esp_camera_sensor_get();
   if (!s || !s->set_pll) return false;
   return s->set_pll(s, false, mul, 1, pre, false, 0, true, pclk) == 0;
@@ -20,12 +35,14 @@ bool CameraClass::changePll(int mul, int pre, int pclk) {
 
 // Enables or disables COM7_ZOOM_EN (register 0x12, bit 0x04).
 bool CameraClass::changeZoom(int enable) {
+  SensorLock lock;
   sensor_t* s = esp_camera_sensor_get();
   if (!s || !s->set_reg) return false;
   return s->set_reg(s, 0x12, 0xFF, enable ? 0x04 : 0) == 0;
 }
 
 bool CameraClass::changeFrequence(int mhz) {
+  SensorLock lock;
   sensor_t* s = esp_camera_sensor_get();
   if (!s || !s->set_xclk) return false;
   return s->set_xclk(s, LEDC_TIMER_0, mhz * 1000000) == 0;
@@ -34,6 +51,7 @@ bool CameraClass::changeFrequence(int mhz) {
 // Light frequency (anti-flicker) on OV3660, from the AmbiBack esp32cam fork.
 // Returns 0 for 60 Hz and 1 for 50 Hz.
 int CameraClass::getBandMode() {
+  SensorLock lock;
   sensor_t* s = esp_camera_sensor_get();
   if (!s || !s->get_reg) return 0;
   return s->get_reg(s, 0x3C0C, 0x01);
@@ -41,6 +59,7 @@ int CameraClass::getBandMode() {
 
 // Mode 0 = automatic, 1 = manual 50 Hz, 2 = manual 60 Hz.
 bool CameraClass::changeBandMode(int mode) {
+  SensorLock lock;
   sensor_t* s = esp_camera_sensor_get();
   if (!s || !s->set_reg) return false;
   if (mode == 0) {
@@ -80,6 +99,7 @@ bool CameraClass::changeAwbGainControl(int enable) { CAM_SENSOR_CALL(set_awb_gai
 bool CameraClass::changAgcGain(int gain) { CAM_SENSOR_CALL(set_agc_gain, gain); }
 
 bool CameraClass::changGainceilingSensor(int gainceiling) {
+  SensorLock lock;
   sensor_t* s = esp_camera_sensor_get();
   if (!s || !s->set_gainceiling) return false;
   return s->set_gainceiling(s, static_cast<gainceiling_t>(gainceiling)) == 0;

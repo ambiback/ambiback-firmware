@@ -62,7 +62,7 @@ void handleProvisioningClaim(AsyncWebServerRequest *request);
 #endif
 
 #if defined(ENABLE_CAM)
-void handleImageTask(AsyncWebServerRequest *request);
+void handleCamDetect(AsyncWebServerRequest *request);
 void handleCamBmp(AsyncWebServerRequest *request);
 void handleCamBmpGrid(AsyncWebServerRequest *request);
 void handleCamJpg(AsyncWebServerRequest *request);

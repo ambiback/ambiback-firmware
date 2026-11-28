@@ -42,6 +42,14 @@ The full list is on the [AmbiBack parts page](https://www.ambiback.de/en/diy/par
 
 *The Amazon links are affiliate links. As an Amazon Associate I earn from qualifying purchases.*
 
+## Basic web interface
+
+The device serves a small page without external dependencies, so it also works without internet. It covers mode, brightness, ambient scenes, LED strip setup, camera preview, corner points and relay target.
+
+**Detect TV corners** (camera devices): select the LED controller and set up the LED strip first, then press the button. The LEDs light up side by side for about 20 seconds, up to a minute in difficult light. A dark room and a wall behind the TV help. Not yet tested on real hardware.
+
+<img src="docs/images/webui-camera.jpg" width="280" alt="Camera section"> <img src="docs/images/webui-led.jpg" width="280" alt="Ambient and LED section">
+
 ## Building
 
 You need the Arduino IDE or `arduino-cli` with ESP32 board support, plus Node.js and Python for the web interface. External libraries include AsyncTCP, ESPAsyncWebServer, FastLED and IRremoteESP8266.
