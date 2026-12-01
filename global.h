@@ -524,7 +524,7 @@ public:
   static void SetAmbibackWifiDirectMode(byte bNew) { global::SetAmbibackWifiDirectMode(bNew, true); }
   
   inline static IPAddress GetAmbibackRelayIPAddr() { return global::m_ambiback_relaymode_ipaddr; }
-  inline static char* GetAmbibackRelayIPAddrChar() { return (char*) global::m_ambiback_relaymode_ipaddr.toString().c_str(); }
+  inline static char* GetAmbibackRelayIPAddrChar() { return &m_ambiback_relaymode_ipstr[0]; } // empty if there is no address
   static void SetAmbibackRelayIPAddr(char* pszNew, bool bEpprom);
   static void SetAmbibackRelayIPAddr(char* pszNew) { global::SetAmbibackRelayIPAddr(pszNew, true); }
 
@@ -1032,6 +1032,7 @@ private:
 
   static int m_ambiback_relay_failed;
   static IPAddress m_ambiback_relaymode_ipaddr;
+  static char m_ambiback_relaymode_ipstr[AMBIBACK_MAX_IDLEN];
 
   static char m_ambiback_relay_ssid[WLAN_SSID_MAX];
   static char m_ambiback_relay_password[WLAN_KEY_MAX];

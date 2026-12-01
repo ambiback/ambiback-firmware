@@ -252,6 +252,7 @@ byte global::m_ambiback_relay_wifidirect_enabled = 0;
 int global::m_ambiback_relay_failed = 0;
 bool global::m_ambiback_discovery_send = false;
 IPAddress global::m_ambiback_relaymode_ipaddr;
+char global::m_ambiback_relaymode_ipstr[AMBIBACK_MAX_IDLEN] = "";
 char global::m_ambiback_relay_ssid[WLAN_SSID_MAX];
 char global::m_ambiback_relay_password[WLAN_KEY_MAX];
 #endif
