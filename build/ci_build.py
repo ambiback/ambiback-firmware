@@ -6,7 +6,7 @@ the ESP32 core and the libraries are installed.
 
 Writes:
   <out>/<id>/firmware.bin, partitions.bin, bootloader.bin, boot_app0.bin,
-             symbols.json, buildinfo.json
+             symbols.json, lines.json, buildinfo.json
   <elf-out>/<id>.elf
 """
 import argparse
@@ -142,6 +142,7 @@ def main():
     addr2line = find_one(os.path.join(tools, "**", "bin", "xtensa-esp32-elf-addr2line*"))
     run([sys.executable, os.path.join(HERE, "make-symbols.py"), "--elf", elf, "--nm", nm,
          "--addr2line", addr2line, "--out", os.path.join(dest, "symbols.json"),
+         "--lines-out", os.path.join(dest, "lines.json"),
          "--version", version, "--build-id", args.build_id, "--device", dev["id"]])
 
     files = {name: {"size": os.path.getsize(os.path.join(dest, name)), "sha256": sha256(os.path.join(dest, name))}

@@ -21,7 +21,7 @@ Right after `Serial.begin()` the firmware prints one line, whatever the debug se
 - `build`: `AMBIBACK_BUILD_ID` (`dev` for local builds without a build ID)
 - `device`: the `ESP32_DEVICE_TYPE` name (`AMBIBACK_DEVICE_DEFINE`), the same string as `define` in the CI `manifest.json`
 
-Browser tools use it to match crash backtraces with the right symbol map.
+Browser tools use it to match crash backtraces with the right symbol files (see [crash-symbols.md](crash-symbols.md)).
 
 ## `%` commands
 

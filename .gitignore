@@ -5,3 +5,4 @@ ambiwebserver_html_raw_min.h
 # Local build and tool files
 node_modules/
 scripts/decode_backtrace.conf
+__pycache__/

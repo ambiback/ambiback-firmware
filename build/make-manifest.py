@@ -57,6 +57,9 @@ def main():
                       for off, name in PARTS],
             "symbols": dev["id"] + "/symbols.json",
         }
+        # Optional line table (docs/crash-symbols.md); schema 1 readers ignore unknown keys
+        if os.path.exists(os.path.join(args.dist, dev["id"], "lines.json")):
+            manifest["devices"][dev["id"]]["lines"] = dev["id"] + "/lines.json"
     if missing:
         sys.exit("missing builds: " + ", ".join(missing))
     with open(os.path.join(args.dist, "manifest.json"), "w", encoding="utf-8") as f:
