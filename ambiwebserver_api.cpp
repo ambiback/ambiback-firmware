@@ -82,7 +82,7 @@ void handleSetColor(AsyncWebServerRequest *request) {
         if (global::m_pLedHelper != NULL) {
           /* Set LED to AMBIENT */
           global::m_pLedHelper->SetChangeLedMode(LED_MODE_AMBIENT); 
-          global::m_pLedHelper->setFullColor(bColorWhite, bColorRed, bColorGreen, bColorBlue); 
+          global::m_pLedHelper->SetAmbientColor(bColorWhite, bColorRed, bColorGreen, bColorBlue); 
         }
 
         _DBGPRINTF(PSTR("WebServer: handleSetColor Successfully set Colorcode to %s\n"), strColor.c_str()); 
@@ -416,7 +416,7 @@ void handleSetParameterPresets(AsyncWebServerRequest *request) {
         global::SetAmbientPreset(iNew);
         strResult = PSTR("Changed AmbientPreset to " + strValue);
         if (iNew == 0 && global::m_pLedHelper->GetLedMode() == LED_MODE_AMBIENT) {
-          global::m_pLedHelper->setFullColor(0, global::m_pLedHelper->GetStoredAmbientRed(), global::m_pLedHelper->GetStoredAmbientGreen(), global::m_pLedHelper->GetStoredAmbientBlue());
+          global::m_pLedHelper->SetAmbientColor(0, global::m_pLedHelper->GetStoredAmbientRed(), global::m_pLedHelper->GetStoredAmbientGreen(), global::m_pLedHelper->GetStoredAmbientBlue());
         }
       } else if (strParam.equals("setambientspeed")) {
         int iNew = strValue.toInt();
@@ -806,7 +806,7 @@ void handleSetParameter(AsyncWebServerRequest *request) {
             global::SetAmbientPreset(iNew);
             strResult = PSTR("Successfully set new value ") + strValue;
             if (iNew == 0 && global::m_pLedHelper->GetLedMode() == LED_MODE_AMBIENT) {
-              global::m_pLedHelper->setFullColor(0, global::m_pLedHelper->GetStoredAmbientRed(), global::m_pLedHelper->GetStoredAmbientGreen(), global::m_pLedHelper->GetStoredAmbientBlue());
+              global::m_pLedHelper->SetAmbientColor(0, global::m_pLedHelper->GetStoredAmbientRed(), global::m_pLedHelper->GetStoredAmbientGreen(), global::m_pLedHelper->GetStoredAmbientBlue());
             }
           } else {
             strResult = PSTR("ERROR, invalid value");

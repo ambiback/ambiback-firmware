@@ -157,7 +157,7 @@
       return json("/getparamatersasjson").then(function (p) {
         P = p;
         var cam = "cammode" in p, bridge = /bridge/i.test(p.devicetype);
-        var has = { cam: cam, amb: !cam && !bridge, led: !bridge, relay: "ambibackrelayto" in p, smart: "huesupportenabled" in p || "dreamscreensupport" in p };
+        var has = { cam: cam, amb: !cam, led: !bridge, relay: "ambibackrelayto" in p, smart: "huesupportenabled" in p || "dreamscreensupport" in p };
         all("[data-if]", function (e) { e.hidden = !has[e.dataset.if] });
         all("label [name]", function (e) {
           e.closest("label").hidden = !(e.name in p);

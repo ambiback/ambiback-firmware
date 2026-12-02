@@ -196,7 +196,8 @@ public:
     void bootColorChase(byte bRed, byte bGreen, byte bBlue, byte bLedsPerStep, unsigned long lStepDelayMs, bool bOffAfter);
     void setFullColor(int iColorCode); 
     void setFullColor(byte bWhite, byte bRed, byte bGreen, byte bBlue); 
-    void setFullColor(int iControllerIndex, int iBrightNess, byte bWhite, byte bRed, byte bGreen, byte bBlue); 
+    void setFullColor(int iControllerIndex, int iBrightNess, byte bWhite, byte bRed, byte bGreen, byte bBlue);
+    void SetAmbientColor(byte bWhite, byte bRed, byte bGreen, byte bBlue); 
     void effectFadeToBlack(int iControllerIndex, int iBrightNess); 
     void toggleLed(int iControllerIndex, int iBrightNess, byte bWhite, byte bRed, byte bGreen, byte bBlue, byte bSteps, bool bLedState);
 

@@ -1946,6 +1946,33 @@ void LEDHelper::setFullColor(byte bWhite, byte bRed, byte bGreen, byte bBlue) {
 #endif
 }
 
+/* Fixed ambient color. Without LED strip (Bridge) or with Hue it takes the same way as the
+   ambient scenes (m_leds_next -> ProcessLedNextStep -> PostProcessLedColors), so Hue gets it too. */
+void LEDHelper::SetAmbientColor(byte bWhite, byte bRed, byte bGreen, byte bBlue) {
+#if defined(ENABLE_VIDEO)
+  bool bProcess = false;
+# if defined(ENABLE_HUE)
+  bProcess = (global::GetHueSupport() == 1);
+# endif
+  if (!bProcess) {
+    this->setFullColor(bWhite, bRed, bGreen, bBlue);
+    return;
+  }
+#endif
+#if defined(ESP32)
+  fill_solid(m_leds_next, this->getNumLeds(), CRGB(bRed, bGreen, bBlue));
+  this->ZeroConfiguredLeds();
+  this->SetIsNewLedData(true);   /* a running step picks it up */
+  if (!this->getProcessingLedNextStep()) {
+    /* The task clears the flag shortly before it suspends itself: resume it only once suspended */
+    for (int i = 0; i < 50 && handleTaskProcessNextStep != NULL && eTaskGetState(handleTaskProcessNextStep) != eSuspended; i++)
+      _taskDelay(1);
+    this->setProcessingLedNextStep(true);
+    this->EnableTaskProcessNextStep();
+  }
+#endif
+}
+
 void LEDHelper::setFullColor(int iColorCode) {
   byte bWhite = (iColorCode & 0xFF000000) >> 24;
   byte bRed = (iColorCode & 0x00FF0000) >> 16;
