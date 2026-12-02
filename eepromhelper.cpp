@@ -585,12 +585,12 @@ void EEPROMHelper::LoadSettings() {
 
   /* Read HueBridgeUser */
   strTmp = g_Preferences.getString("HueBridgeUser", "");
-  _DBGPRINTF_VERBOSE(PSTR("EEPROMHelper: LoadSettings Set HueBridgeUser=%s\n"), strTmp.c_str());
+  _DBGPRINTF_VERBOSE(PSTR("EEPROMHelper: LoadSettings Set HueBridgeUser (%u characters)\n"), (unsigned int) strTmp.length());
   global::SetHueBridgeUser((char*) strTmp.c_str(), false);
 
   /* Read HueBridgeKey */
   strTmp = g_Preferences.getString("HueBridgeKey", "");
-  _DBGPRINTF_VERBOSE(PSTR("EEPROMHelper: LoadSettings Set HueBridgeKey=%s\n"), strTmp.c_str());
+  _DBGPRINTF_VERBOSE(PSTR("EEPROMHelper: LoadSettings Set HueBridgeKey (%u characters)\n"), (unsigned int) strTmp.length());
   global::SetHueBridgeClientkey((char*) strTmp.c_str(), false);
 # endif
 # if defined(ENABLE_DREAMSCREEN)
