@@ -8,7 +8,7 @@ Sie ist der Kern des [AmbiBack-Projekts](https://github.com/ambiback). [AmbiBack
 
 ## Status
 
-- Version im Quellcode: 0.5.233.
+- Version im Quellcode: 0.5.234.
 - Alle 13 Gerätetypen bauen mit dem Arduino-ESP32-Core 3.3.6, den auch [AmbiBack Flasher](https://github.com/ambiback/ambiback-flasher) verwendet. Mit Core 2.0.8 bauen ebenfalls alle 13 Typen. Andere Core-Versionen sind nicht getestet.
 - **Die Firmware wurde seit der Migration nicht auf echter Hardware getestet.**
 - AmbiBack-Geräte werden seit rund fünf Jahren nicht mehr verkauft. Dieses Repository dient dem Eigenbau und der Weiterentwicklung, ohne Produktsupport. Mehr auf [ambiback.de](https://www.ambiback.de/).

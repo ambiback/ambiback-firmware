@@ -979,6 +979,7 @@ static void TaskCamCode(void* pvParameters) {
   byte bFailedFramesCtr = 0;
   bool bFrameFailed = false;
   bool bCompareFrame = false;
+  byte bReinitCount = 0;      /* camera restarts in a row without a good frame */
 
   LEDHelper* pLedHelper = global::m_pLedHelper;
 
@@ -1037,7 +1038,15 @@ static void TaskCamCode(void* pvParameters) {
             global::InitCam();
             global::m_pCamProcessor->camMutexRelease();
           }
-          _taskDelay(100);
+          /* Back off while the camera stays dead: 100 ms, 200 ms, ... up to 30 s.
+             Wait in steps so a change of the LED mode still ends the task soon. */
+          unsigned long lBackoffMs = 100UL << (bReinitCount < 9 ? bReinitCount : 9);
+          if (lBackoffMs > 30000UL) lBackoffMs = 30000UL;
+          if (bReinitCount < 255) bReinitCount++;
+          if (bReinitCount > 1)
+            global::errprintf_P(PSTR("TaskCamCode: Camera restart %d failed, next try in %lu ms\n"), bReinitCount, lBackoffMs);
+          for (unsigned long lWaited = 0; lWaited < lBackoffMs && pLedHelper->GetLedMode() == LED_MODE_CAM; lWaited += 100)
+            _taskDelay(100);
           continue;
         } else {
           global::errprintf_P(PSTR("TaskCamCode: Error, Camera capture failed - retry!\n"));
@@ -1064,6 +1073,7 @@ static void TaskCamCode(void* pvParameters) {
                          frame->getPixFormat());
         _taskYIELD();
         bFrameFailed = false;
+        bReinitCount = 0;
       }
 
       uint8_t* uiData = frame->data();

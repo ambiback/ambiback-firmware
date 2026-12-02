@@ -91,6 +91,10 @@ public:
     bool SetLedMode(byte bNew); 
     inline byte GetChangeLedMode() { return m_bNewLedMode; }
     inline void SetChangeLedMode(byte bNewMode) {m_bNewLedMode = bNewMode; m_bChangeLedMode = true; };
+    /* Blink in the LED loop (HandleLeds) instead of the caller's task, e.g. a web request */
+    inline void RequestColorBlink(byte bRed, byte bGreen, byte bBlue) {
+      __atomic_store_n(&m_uColorBlinkRequest, COLORBLINK_PENDING | ((uint32_t)bRed << 16) | ((uint32_t)bGreen << 8) | bBlue, __ATOMIC_SEQ_CST);
+    };
 
     /* Get/Set configureable properties */
     inline byte GetFrameLength() { return m_bFrameLength; }
@@ -287,6 +291,9 @@ private:
     byte m_bLedMode;
     bool m_bChangeLedMode;
     byte m_bNewLedMode;
+    /* Pending colorBlink: COLORBLINK_PENDING | RGB, 0 = none */
+    static const uint32_t COLORBLINK_PENDING = 0x01000000;
+    uint32_t m_uColorBlinkRequest;
 
     // Helpers to handle Task Loops
     bool m_bProcessingLedNextStep; 

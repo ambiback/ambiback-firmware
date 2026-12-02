@@ -11,7 +11,7 @@
 - **RELAY Mode**: Forwards LED data to other AmbiBack devices
 - **DEMO Mode**: Test/demo functionality
 
-**Current Version**: 0.5.233
+**Current Version**: 0.5.234
 
 ### Multibuild Project
 
@@ -299,6 +299,12 @@ Presets 12–14 are inspired by flickering light stimulation (FLS) and brain-wav
 - **Sensor registers:** every function of `esp32cam::CameraClass` that talks to the sensor holds a `SensorLock`.
 - **Buffers** used by the LED task or TaskCam (smoothing, black detection) have a fixed size and are never freed.
 - JPEG decoding uses the ROM TJpgDec (`CamProcessor::camDecodeJpeg`), it works on all Arduino core versions.
+
+### Web handlers (async_tcp)
+- Handlers run in the async_tcp task (5 s watchdog). Never wait or block there.
+- Work that takes seconds (WiFi scan, `/discover`): start it, then answer with `beginChunkedResponse` and return `RESPONSE_TRY_AGAIN` from the filler until the result is there (AsyncTCP asks again on every poll). The client still sees one normal request.
+- LED effects (e.g. `setcolorblink`) are handed to the LED loop (`LEDHelper::RequestColorBlink`, run in `HandleLeds()`).
+- Strings shared between tasks (`AmbiWebServer` status/update strings, DreamScreen network name) are fixed buffers; read them with the copy functions, never keep a pointer.
 
 ### TV corner detection
 `camdetect.cpp` (runs inside TaskCam) lights one LED side at a time and sums up the difference images "side on minus off". `tvdetect.cpp` finds the TV edge of each side (steepest bright-to-dark step), fits a line and intersects the four lines. No Arduino dependencies; host test with rendered scenes: `tests/tvdetect_test.cpp`.

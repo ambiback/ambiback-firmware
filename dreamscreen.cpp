@@ -133,7 +133,7 @@ enum DsDeviceSkuSetup {
 // --- END Enum
 
 // --- Static variables 
-static uint8_t uartComm_crc8_table[] = {
+static const uint8_t uartComm_crc8_table[] = {
     0x00 , 0x07 , 0x0E , 0x09 , 0x1C , 0x1B , 0x12 , 0x15 , 0x38 , 0x3F , 0x36 , 0x31 , 0x24 , 0x23 , 0x2A , 0x2D , 
     0x70 , 0x77 , 0x7E , 0x79 , 0x6C , 0x6B , 0x62 , 0x65 , 0x48 , 0x4F , 0x46 , 0x41 , 0x54 , 0x53 , 0x5A , 0x5D , 
     0xE0 , 0xE7 , 0xEE , 0xE9 , 0xFC , 0xFB , 0xF2 , 0xF5 , 0xD8 , 0xDF , 0xD6 , 0xD1 , 0xC4 , 0xC3 , 0xCA , 0xCD , 
@@ -170,7 +170,8 @@ DreamScreen::DreamScreen(int nPort){
   m_pAsyncUdp = new AsyncUDP();
   pLocalDreamScreen = this; 
   m_bConnected = false; 
-  m_szAddDreamScreenToNetwork = NULL;
+  m_muxAddNetwork = portMUX_INITIALIZER_UNLOCKED;
+  m_szAddDreamScreenToNetwork[0] = '\0';
   m_lLastUpdate = 0;
   m_bCurrentFps = 0; 
   m_bCurrentFramesCtr = 0;
@@ -356,6 +357,9 @@ bool DreamScreen::AddDreamScreenToNetwork() {
   unsigned long timeNow; 
   unsigned long timeWifiWaitStart; 
   char statusmsg[DREAMSCREEN_MAX_PACKET_LENGTH];
+  /* Own copy: a web request may set a new name while this runs */
+  char szNetwork[DREAMSCREEN_SSID_MAX];
+  this->GetAddDreamScreenToNetwork(szNetwork, sizeof(szNetwork));
 
   // Disable WIFI Connect Check
   global::SetWifiConnectCheck(false);
@@ -374,9 +378,9 @@ bool DreamScreen::AddDreamScreenToNetwork() {
   } while ( WiFi.isConnected() && (timeNow-timeWifiWaitStart) < DEFAULT_WIFI_CONNECT_TIMEOUT ); // Loop until success or TIMEOUT hits 
   
   // Start Connect to DreamScreen Network
-  _DBGPRINTF(PSTR("DreamScreen:AddDreamScreenToNetwork connect to DreamScreen network %s \n"), m_szAddDreamScreenToNetwork);
+  _DBGPRINTF(PSTR("DreamScreen:AddDreamScreenToNetwork connect to DreamScreen network %s \n"), szNetwork);
   WiFi.mode(WIFI_STA);
-  WiFi.begin(m_szAddDreamScreenToNetwork);
+  WiFi.begin(szNetwork);
 
   // Wait for connect
   timeNow = millis(); 
@@ -429,7 +433,7 @@ bool DreamScreen::AddDreamScreenToNetwork() {
 
       dreamscreenSuccess = true; 
     } else {
-      _DBGPRINTF(PSTR("DreamScreen:AddDreamScreenToNetwork WAIT for connect to %s - %d / %d\n"), m_szAddDreamScreenToNetwork, (timeNow-timeWifiWaitStart), DEFAULT_WIFI_CONNECT_TIMEOUT);
+      _DBGPRINTF(PSTR("DreamScreen:AddDreamScreenToNetwork WAIT for connect to %s - %d / %d\n"), szNetwork, (timeNow-timeWifiWaitStart), DEFAULT_WIFI_CONNECT_TIMEOUT);
       _delay(1000); 
       global::TogglePwrLed();
       timeNow = millis(); 
@@ -444,7 +448,7 @@ bool DreamScreen::AddDreamScreenToNetwork() {
 
   // Set Last Status!
   snprintf_P(statusmsg, DREAMSCREEN_MAX_PACKET_LENGTH, PSTR("\"status\": \"%d\",\n\"action\": \"AddDreamScreenToNetwork\",\n\"device\": \"%s\" "), 
-    (dreamscreenSuccess ? 1 : 0), m_szAddDreamScreenToNetwork );
+    (dreamscreenSuccess ? 1 : 0), szNetwork );
   global::m_pWebServer->SetLastStatusMessage( statusmsg );
   this->SetAddDreamScreenToNetwork(NULL); 
   _DBGPRINTF(PSTR("DreamScreen:AddDreamScreenToNetwork result: %s - Time %d\n"), statusmsg, (timeNow-timeWifiWaitStart));
@@ -458,20 +462,20 @@ void DreamScreen::SetAddDreamScreenToNetwork(const char* szNetwork) {
 }
 
 void DreamScreen::SetAddDreamScreenToNetwork(const char* szNetwork, int szLen) {
-  // Delete old mem
-  if (m_szAddDreamScreenToNetwork != NULL) {
-    delete[] m_szAddDreamScreenToNetwork; 
-    m_szAddDreamScreenToNetwork = NULL;
-  }
-  // Fill new Status message if set
-  if (szNetwork != NULL) {
-    if ( szLen > (WLAN_SSID_MAX-1)) 
-      szLen = (WLAN_SSID_MAX-1); // Limit to max size
-    m_szAddDreamScreenToNetwork = new char[szLen + 1];
-    memcpy(m_szAddDreamScreenToNetwork, szNetwork, szLen);
-    *(m_szAddDreamScreenToNetwork+szLen) = '\0';
-    // strncpy(m_szAddDreamScreenToNetwork, (const char *) szNetwork, WLAN_SSID_MAX);
-  }
+  if (szNetwork == NULL || szLen < 0) szLen = 0;
+  if ( szLen > (DREAMSCREEN_SSID_MAX-1)) 
+    szLen = (DREAMSCREEN_SSID_MAX-1); // Limit to max size
+  portENTER_CRITICAL(&m_muxAddNetwork);
+  if (szLen > 0) memcpy(m_szAddDreamScreenToNetwork, szNetwork, szLen);
+  m_szAddDreamScreenToNetwork[szLen] = '\0';
+  portEXIT_CRITICAL(&m_muxAddNetwork);
+}
+
+void DreamScreen::GetAddDreamScreenToNetwork(char* pszOut, size_t stMax) {
+  if (pszOut == NULL || stMax == 0) return;
+  portENTER_CRITICAL(&m_muxAddNetwork);
+  strlcpy(pszOut, m_szAddDreamScreenToNetwork, stMax);
+  portEXIT_CRITICAL(&m_muxAddNetwork);
 }
 
 void DreamScreen::SetLastUpdate() {

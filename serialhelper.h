@@ -15,9 +15,6 @@ public:
     /* Public for now */
     unsigned long m_lLastSerialTime; 
     size_t m_tzBufLen; // Used to store current buffer len
-#if TCP_MSS < MAX_PAKET_LENGTH
-    byte m_bBuf[MAX_PAKET_LENGTH];
-#endif
 private:
     // Declare private functions
     void InitSerial();

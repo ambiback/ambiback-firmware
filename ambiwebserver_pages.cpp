@@ -425,7 +425,9 @@ void handleUpdateStatus(AsyncWebServerRequest *request) {
   response->printf_P(PSTR("{\n"));
   response->printf_P(PSTR("\t\"status\": %d,\n"),   global::GetFirmwareRunning() );
   response->printf_P(PSTR("\t\"reboot\": %d,\n"),   global::GetShouldReboot() );
-  response->printf_P(PSTR("\t\"error\": \"%s\" \n"),(global::m_pWebServer->GetUpdateError() != NULL ? global::m_pWebServer->GetUpdateError() : ""));
+  char szError[WEB_UPDATE_ERROR_MAX];
+  global::m_pWebServer->GetUpdateError(szError, sizeof(szError));
+  response->printf_P(PSTR("\t\"error\": \"%s\" \n"), szError);
   response->printf_P(PSTR("}\n"));
   request->send(response);
 }

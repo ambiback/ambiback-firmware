@@ -219,9 +219,10 @@ AmbiWebServer::AmbiWebServer(int nPort){
   m_bInit = false; 
   m_nPort = nPort; 
   pWebServer = new WEBSERVERCLASS(m_nPort);
-  m_szLastStatusMessage = NULL;
-  m_szUpdateError = NULL;
-  m_szUpdateVersion = NULL;
+  m_mux = portMUX_INITIALIZER_UNLOCKED;
+  m_szLastStatusMessage[0] = '\0';
+  m_szUpdateError[0] = '\0';
+  m_szUpdateVersion[0] = '\0';
   AmbiWebServer::m_pWebServer = this;
   
   // May needed 
@@ -241,60 +242,56 @@ void AmbiWebServer::SetLastStatusMessage(const char* szNewmessage) {
   this->SetLastStatusMessage(szNewmessage, (szNewmessage != NULL ? strlen(szNewmessage) : 0) ); 
 }
 void AmbiWebServer::SetLastStatusMessage(const char* szNewmessage, int szLen) {
-  // Delete old mem
-  if (m_szLastStatusMessage != NULL) { 
-    delete[] m_szLastStatusMessage; 
-    m_szLastStatusMessage = NULL;
+  this->setLockedString(m_szLastStatusMessage, sizeof(m_szLastStatusMessage), szNewmessage, szLen);
+}
+bool AmbiWebServer::TakeLastStatusMessage(char* pszOut, size_t stMax) {
+  if (pszOut == NULL || stMax == 0) return false;
+  bool bFound = false;
+  portENTER_CRITICAL(&m_mux);
+  if (m_szLastStatusMessage[0] != '\0') {
+    strlcpy(pszOut, m_szLastStatusMessage, stMax);
+    m_szLastStatusMessage[0] = '\0';  /* erase message */
+    bFound = true;
   }
-  // Fill new Status message if set
-  if (szNewmessage != NULL) {
-    if ( szLen > (MESSAGE_MAX_STRING-1)) 
-      szLen = (MESSAGE_MAX_STRING-1); // Limit to max size
-    
-    m_szLastStatusMessage = new char[szLen + 1];
-    memcpy(m_szLastStatusMessage, szNewmessage, szLen);
-    *(m_szLastStatusMessage+szLen) = '\0';
-  }
+  portEXIT_CRITICAL(&m_mux);
+  if (!bFound) pszOut[0] = '\0';
+  return bFound;
 }
 
 void AmbiWebServer::SetUpdateError(const char* szUpdateError) {
-  this->SetUpdateError(szUpdateError, (szUpdateError != NULL ? strlen(szUpdateError) : 0) ); 
+  this->SetUpdateError(szUpdateError, (szUpdateError != NULL ? strlen(szUpdateError) : 0) );
 }
 void AmbiWebServer::SetUpdateError(const char* szUpdateError, int szLen) {
-  // Delete old mem
-  if (m_szUpdateError != NULL) { 
-    delete[] m_szUpdateError; 
-    m_szUpdateError = NULL;
-  }
-  // Fill new Status message if set
-  if (szUpdateError != NULL) {
-    if ( szLen > (MESSAGE_MAX_STRING-1)) 
-      szLen = (MESSAGE_MAX_STRING-1); // Limit to max size
-    
-    m_szUpdateError = new char[szLen + 1];
-    memcpy(m_szUpdateError, szUpdateError, szLen);
-    *(m_szUpdateError+szLen) = '\0';
-  }
+  this->setLockedString(m_szUpdateError, sizeof(m_szUpdateError), szUpdateError, szLen);
+}
+void AmbiWebServer::GetUpdateError(char* pszOut, size_t stMax) {
+  this->getLockedString(m_szUpdateError, pszOut, stMax);
 }
 
 void AmbiWebServer::SetUpdateVersion(const char* szUpdateVersion) {
-  this->SetUpdateVersion(szUpdateVersion, (szUpdateVersion != NULL ? strlen(szUpdateVersion) : 0) ); 
+  this->SetUpdateVersion(szUpdateVersion, (szUpdateVersion != NULL ? strlen(szUpdateVersion) : 0) );
 }
 void AmbiWebServer::SetUpdateVersion(const char* szUpdateVersion, int szLen) {
-  // Delete old mem
-  if (m_szUpdateVersion != NULL) { 
-    delete[] m_szUpdateVersion; 
-    m_szUpdateVersion = NULL;
-  }
-  // Fill new Status message if set
-  if (szUpdateVersion != NULL) {
-    if ( szLen > (MESSAGE_MAX_STRING-1)) 
-      szLen = (MESSAGE_MAX_STRING-1); // Limit to max size
-    
-    m_szUpdateVersion = new char[szLen + 1];
-    memcpy(m_szUpdateVersion, szUpdateVersion, szLen);
-    *(m_szUpdateVersion+szLen) = '\0';
-  }
+  this->setLockedString(m_szUpdateVersion, sizeof(m_szUpdateVersion), szUpdateVersion, szLen);
+}
+void AmbiWebServer::GetUpdateVersion(char* pszOut, size_t stMax) {
+  this->getLockedString(m_szUpdateVersion, pszOut, stMax);
+}
+
+/* Copy into a fixed buffer under m_mux. NULL or length 0 clears it, too long is cut */
+void AmbiWebServer::setLockedString(char* pszDest, size_t stDestMax, const char* pszSrc, int iLen) {
+  if (pszSrc == NULL || iLen < 0) iLen = 0;
+  if ((size_t)iLen > stDestMax - 1) iLen = (int)(stDestMax - 1);
+  portENTER_CRITICAL(&m_mux);
+  if (iLen > 0) memcpy(pszDest, pszSrc, iLen);
+  pszDest[iLen] = '\0';
+  portEXIT_CRITICAL(&m_mux);
+}
+void AmbiWebServer::getLockedString(const char* pszSrc, char* pszOut, size_t stMax) {
+  if (pszOut == NULL || stMax == 0) return;
+  portENTER_CRITICAL(&m_mux);
+  strlcpy(pszOut, pszSrc, stMax);
+  portEXIT_CRITICAL(&m_mux);
 }
 
 /**
