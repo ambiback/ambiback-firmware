@@ -990,22 +990,23 @@ void handleWiFiEvents(WiFiEvent_t event, system_event_info_t info) {
       break;
     case ARDUINO_EVENT_WPS_ER_SUCCESS:
 # if defined(ARDUINO_ESP32_RELEASE_2_0_0) || (defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 2)
-      char* pszWifiSSID;
-      char* pszWifiPSK;
+      {
+      /* Copy into own buffers: the config fields are not NUL terminated at full length
+         (32 / 64 chars), and WiFi.psk() is a temporary String */
+      char szWifiSSID[WLAN_SSID_MAX];
+      char szWifiPSK[WLAN_KEY_MAX];
+      char* pszWifiSSID = szWifiSSID;
+      char* pszWifiPSK = szWifiPSK;
+      wifi_config_t confWifi;
+      memset(&confWifi, 0, sizeof(confWifi));
+      esp_wifi_get_config(WIFI_IF_STA, &confWifi);
+      snprintf(szWifiSSID, sizeof(szWifiSSID), "%.*s", (int) sizeof(confWifi.sta.ssid), (const char*) confWifi.sta.ssid);
+      snprintf(szWifiPSK, sizeof(szWifiPSK), "%.*s", (int) sizeof(confWifi.sta.password), (const char*) confWifi.sta.password);
       wifi_ap_record_t infoAp;
-      if(!esp_wifi_sta_get_ap_info(&infoAp)) {
-        pszWifiSSID = (char*)infoAp.ssid;
-        pszWifiPSK = (char*)WiFi.psk().c_str();
-        _DBGPRINTF(PSTR(PSTR_WIFI_EV "WPS OK, using get_ap_info %s\n"), pszWifiSSID);
-      } else {
-        wifi_config_t confWifi;
-        esp_wifi_get_config(WIFI_IF_STA, &confWifi);
-        pszWifiSSID = (char*)confWifi.sta.ssid;
-        pszWifiPSK = (char*)confWifi.sta.password;
-        _DBGPRINTF(PSTR(PSTR_WIFI_EV "WPS OK, using get_config %s\n"), pszWifiSSID);
-      }
-      // Save WPS results   
-      if(pszWifiSSID != NULL && pszWifiPSK != NULL ) {
+      if (szWifiSSID[0] == '\0' && !esp_wifi_sta_get_ap_info(&infoAp))
+        snprintf(szWifiSSID, sizeof(szWifiSSID), "%.*s", (int) (sizeof(infoAp.ssid) - 1), (const char*) infoAp.ssid);
+      // Save WPS results
+      if (szWifiSSID[0] != '\0') {
         _DBGPRINTF(PSTR(PSTR_WIFI_EV "WPS OK, connecting to: %s\n"), pszWifiSSID);
 
         // Save Settings to EEPROM before doing other stuff!
@@ -1024,6 +1025,7 @@ void handleWiFiEvents(WiFiEvent_t event, system_event_info_t info) {
         _DBGPRINTF(PSTR(PSTR_WIFI_EV "WPS OK but empty SSID %s PSK %d chars\n"), 
           (pszWifiSSID == NULL ? "NULL" : pszWifiSSID), 
           (int) (pszWifiPSK == NULL ? 0 : strlen(pszWifiPSK)));
+      }
       }
 # else
       if(WiFi.SSID().length() > 0 && WiFi.psk().length() > 0 ) {
@@ -1073,9 +1075,9 @@ void handleWiFiEvents(WiFiEvent_t event, system_event_info_t info) {
       break;
     case ARDUINO_EVENT_WPS_ER_PIN:
 # if defined(ARDUINO_ESP32_RELEASE_2_0_0) || (defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 2)
-      _DBGPRINTF(PSTR(PSTR_WIFI_EV "WPS_PIN = %d\n"), wpsPin2string(info.wps_er_pin.pin_code));
+      _DBGPRINTF(PSTR(PSTR_WIFI_EV "WPS_PIN = %s\n"), wpsPin2string(info.wps_er_pin.pin_code).c_str());
 # else
-      _DBGPRINTF(PSTR(PSTR_WIFI_EV "WPS_PIN = %d\n"), wpsPin2string(info.sta_er_pin.pin_code))
+      _DBGPRINTF(PSTR(PSTR_WIFI_EV "WPS_PIN = %s\n"), wpsPin2string(info.sta_er_pin.pin_code).c_str())
 # endif
       break;
     case ARDUINO_EVENT_WIFI_AP_START:

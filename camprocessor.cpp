@@ -256,6 +256,8 @@ void CamProcessor::SetCamDetailLevel(byte bNew, bool bEpprom) {
 }
 
 void CamProcessor::SetCamInnerHori(float flNew, bool bEpprom) {
+  if (!isfinite(flNew))
+    return;   /* NaN passes both compares below and would be stored */
   if (flNew > 0.50f)
     m_flCamInnerHori = 0.50f;
   else
@@ -266,6 +268,8 @@ void CamProcessor::SetCamInnerHori(float flNew, bool bEpprom) {
 }
 
 void CamProcessor::SetCamInnerVert(float flNew, bool bEpprom) {
+  if (!isfinite(flNew))
+    return;   /* NaN passes both compares below and would be stored */
   if (flNew > 0.50f)
     m_flCamInnerVert = 0.50f;
   else
@@ -954,11 +958,8 @@ void CamTask_Start(void) {
                             ARDUINO_RUNNING_CORE);
     _DBGPRINTF(PSTR(PSTR_LED "TaskCam created HANDLE %d\n"), handleTaskCam);
   } else {
-    int iStatus = eTaskGetState(handleTaskCam);
-    if (iStatus == eSuspended) {
-      _DBGPRINTF(PSTR(PSTR_LED "TaskCam suspended, resuming\n"));
-      vTaskResume(handleTaskCam);
-    }
+    /* A notification is never lost, also not while TaskCam is still cleaning up */
+    xTaskNotifyGive(handleTaskCam);
   }
 }
 
@@ -1241,8 +1242,8 @@ static void TaskCamCode(void* pvParameters) {
 
     _taskYIELD();
 
-    _DBGPRINTF(PSTR("TaskCamCode: Suspend TASK for ourself %d \n"), handleTaskCam);
-    vTaskSuspend(handleTaskCam);
+    _DBGPRINTF(PSTR("TaskCamCode: waiting, handle %d \n"), handleTaskCam);
+    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
   } while (true);
 
   _DBGPRINTF(PSTR("TaskCamCode: EXIT\n"));

@@ -376,7 +376,7 @@ void global::printEspPartitions() {
 }
 
 int global::getFreeSketchSpace() {
-  const esp_partition_t* _partition = esp_ota_get_next_update_partition(_partition);
+  const esp_partition_t* _partition = esp_ota_get_next_update_partition(NULL);
   int partsize = 0;
   if (_partition) {
     _DBGPRINTF_ULTRA(PSTR("global: getFreeSketchSpace: Partition: %s, Start Address=%d, Size=%d\n"),
@@ -587,7 +587,9 @@ void global::SetClientConnectedIpStr(IPAddress* pIPClient) {
 
 size_t global::GetDeviceInfo(char* pszIn, size_t stLen) {
   IPAddress ip = WiFi.localIP();
-  stLen = snprintf_P(pszIn, stLen, PSTR("{\n"
+  const size_t stMax = stLen;
+  if (pszIn == NULL || stMax == 0) return 0;
+  int iLen = snprintf_P(pszIn, stMax, PSTR("{\n"
                                         "\t\"DeviceType\": \"%s\",\n"
                                         "\t\"DeviceVersion\": \"%s\",\n"
                                         "\t\"DeviceID\": \"%s\",\n"
@@ -613,7 +615,9 @@ size_t global::GetDeviceInfo(char* pszIn, size_t stLen) {
                      , (global::GetWifiDirectConnected() == 1 ? global::m_ambiback_selected_device : "")
 # endif
                     );
-  return stLen;
+  /* snprintf returns the length it wanted to write; callers send that many bytes */
+  if (iLen < 0) return 0;
+  return ((size_t) iLen < stMax ? (size_t) iLen : stMax - 1);
 }
 
 void global::OTAUpdateStarted() {

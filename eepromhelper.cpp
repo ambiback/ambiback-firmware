@@ -190,7 +190,7 @@ void EEPROMHelper::LoadSettings() {
   /* Read SideBtmBright */
   bValue = (byte) g_Preferences.getChar("SideBtmBright", (char)0x64 /* 100% */);
   _DBGPRINTF_VERBOSE(PSTR("EEPROMHelper: LoadSettings SideBtmBright=%d\n"), bValue);
-  global::m_pLedHelper->SetSideRightBrightness(bValue, false);
+  global::m_pLedHelper->SetSideBottomBrightness(bValue, false);
 
   /* Read ColorBoost */
   bValue = (byte) g_Preferences.getChar("ColorBoost", (char)0);
@@ -254,7 +254,7 @@ void EEPROMHelper::LoadSettings() {
   iValue = g_Preferences.getInt("AmbientSpeed", 5);
   _DBGPRINTF_VERBOSE(PSTR("EEPROMHelper: LoadSettings AmbientSpeed=%d\n"), iValue);
   global::SetAmbientSpeed(iValue, false);
-  iValue = g_Preferences.getInt("AmbientIntensity", 80);
+  iValue = g_Preferences.getInt("AmbientIntens", 80);   /* NVS keys have at most 15 characters */
   _DBGPRINTF_VERBOSE(PSTR("EEPROMHelper: LoadSettings AmbientIntensity=%d\n"), iValue);
   global::SetAmbientIntensity(iValue, false);
   iValue = g_Preferences.getInt("AmbientHIntens", 80);

@@ -65,9 +65,8 @@ void TcpServer::DisconnectClient() {
 
 void TcpServer::setAsyncCurClient(AsyncClient* newClient) { 
   if (m_asyncCurClient != NULL) {
+    /* handleDisconnect removes it from the list and deletes it */
     m_asyncCurClient->close(true); 
-    if (!clients.empty())
-      clients.pop_back(); 
   }
   
   // Copy pointer to tcp client
@@ -97,8 +96,10 @@ void handleNewClient(void* arg, AsyncClient* client) {
       global::errprintf_P(PSTR("TcpServer: handleNewClient: client '%s' is already connected to the server, but timedout now (%d)!\n"), global::GetClientConnectedIpStr(), TCP_TIMEOUT);
     } else {
       global::errprintf_P(PSTR("TcpServer: handleNewClient: ERROR, client '%s' is already connected to the server\n"), global::GetClientConnectedIpStr());
-      client->stop();
-      return; 
+      /* The AsyncClient belongs to us: delete it once it is closed, or it leaks */
+      client->onDisconnect([](void* arg, AsyncClient* c) { delete c; }, NULL);
+      client->close(true);
+      return;
     }
   } 
 
@@ -165,16 +166,21 @@ byte* handlePacket(TcpServer* pThis, byte* pData,  AsyncClient* client) {
       byte bCrc8 = *(pData+stStartByte+3); 
       
       // Calc bytes left
-      size_t stPacketLen = (bLeds * NET_CHUNKSIZE) + NET_CHUNKSIZE + (/* Add extra NET_CHUNKSIZE bytes */ bAmbiBackHead ? NET_CHUNKSIZE : 0); 
-      size_t stBytesLeft = pThis->m_tzBufLen - stPacketLen;
+      /* Counted from the start of the buffer: the header may not be at offset 0 */
+      size_t stPacketLen = stStartByte + NET_CHUNKSIZE + (bLeds * NET_CHUNKSIZE);
 
       if (stPacketLen > pThis->m_tzBufLen) {
           _DBGPRINTF_ULTRA(PSTR("TcpServer: handlePacket Packet expected longer then data, wait for more %d/%d\n"), stPacketLen, pThis->m_tzBufLen);
-          return NULL;         
+          if (pThis->m_tzBufLen >= MAX_PAKET_LENGTH) {
+            /* A full buffer that can never hold the packet: drop it, or handleData writes past it */
+            pThis->m_tzBufLen = 0;
+          }
+          return NULL;
       }
-  
+      size_t stBytesLeft = pThis->m_tzBufLen - stPacketLen;
+
       // Generate our own checksum
-      byte bCrcCompare = (byte) global::crc_8(pData+stStartByte+NET_CHUNKSIZE, stPacketLen-NET_CHUNKSIZE-(/* Remove extra NET_CHUNKSIZE bytes */bAmbiBackHead ? NET_CHUNKSIZE : 0) ); // pThis->m_tzBufLen-stStartByte
+      byte bCrcCompare = (byte) global::crc_8(pData+stStartByte+NET_CHUNKSIZE, bLeds * NET_CHUNKSIZE);
       _DBGPRINTF_ULTRA(PSTR("TcpServer: handlePacket process %d/%d, bCrc8=0x%x crcCompare=0x%x\n"), stPacketLen, pThis->m_tzBufLen, bCrc8, bCrcCompare );
 
       /* perform CrcCheck only if bCrcCheck is not NULL! */
@@ -252,7 +258,7 @@ byte* handlePacket(TcpServer* pThis, byte* pData,  AsyncClient* client) {
 
 #if TCP_MSS < MAX_PAKET_LENGTH
           /* Move the remaining bytes to beginning of the buffer */
-          memcpy(&pThis->m_bBuf[0], &pThis->m_bBuf[stPacketLen], stBytesLeft);
+          memmove(&pThis->m_bBuf[0], &pThis->m_bBuf[stPacketLen], stBytesLeft);
           pThis->m_tzBufLen = stBytesLeft;
           pData = &pThis->m_bBuf[0];
 #else
@@ -280,9 +286,10 @@ byte* handlePacket(TcpServer* pThis, byte* pData,  AsyncClient* client) {
       snprintf_P(reply, CLIENT_REPLY_SIZE, PSTR("ERROR: INVALID Packet, too small #1\n"));
       _DBGPRINTF_ULTRA(PSTR("TcpServer: handlePacket TCP Packet length %d to small (Startbyte %d), ignore packet!\n"), pThis->m_tzBufLen, stStartByte);
       
-      /* Reset Buffer */
-//      pThis->m_tzBufLen = 0;
-      pData = NULL; 
+      /* Keep the data and wait for more, but never keep a full buffer */
+      if (pThis->m_tzBufLen >= MAX_PAKET_LENGTH)
+        pThis->m_tzBufLen = 0;
+      pData = NULL;
     }
   } else {
     snprintf_P(reply, CLIENT_REPLY_SIZE, PSTR("ERROR: INVALID Packet, too small #1\n"));
@@ -378,8 +385,13 @@ void handleData(void* arg, AsyncClient* client, void *data, size_t len) {
     global::errprintf_P(PSTR("TcpServer: handleData copy remaining bytes of %d \n"), lenDataRemain);
 
     /* Copy the remaining bytes to static buffer and reset it */
+    /* Append them, drop the buffer if they do not fit (never write past m_bBuf) */
+    if (pThis->m_tzBufLen + lenDataRemain > MAX_PAKET_LENGTH)
+      pThis->m_tzBufLen = 0;
+    if (lenDataRemain > MAX_PAKET_LENGTH)
+      lenDataRemain = 0;
     memcpy(&pThis->m_bBuf[pThis->m_tzBufLen], (byte*)data+lenCopyOnly, lenDataRemain);
-    pThis->m_tzBufLen = lenDataRemain;
+    pThis->m_tzBufLen += lenDataRemain;
   }
 #endif
   if (timeTCPCheck == 0) {
@@ -402,8 +414,18 @@ void handleDisconnect(void* arg, AsyncClient* client) {
   TcpServer* pThis = (TcpServer*) arg; 
   _DBGPRINTF(PSTR("TcpServer: Client %s disconnected \n"), client->remoteIP().toString().c_str());
 
-  /* Free Client Connection */
-  pThis->DisconnectClient(); 
+  /* Free Client Connection, only if it is the current one */
+  if (client == pThis->getAsyncCurClient())
+    pThis->DisconnectClient();
+
+  /* The AsyncClient belongs to us: remove it from the list and delete it */
+  for (size_t i = 0; i < clients.size(); i++) {
+    if (clients[i] == client) {
+      clients.erase(clients.begin() + i);
+      break;
+    }
+  }
+  delete client;
 }
 void handleTimeOut(void* arg, AsyncClient* client, uint32_t time) {
   TcpServer* pThis = (TcpServer*) arg; 

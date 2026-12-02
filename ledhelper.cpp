@@ -265,13 +265,9 @@ void LEDHelper::EnableTaskProcessNextStep()
                             ARDUINO_RUNNING_CORE); /* pin to internal core 1 */
     _DBGPRINTF(PSTR("EnableTaskProcessNextStep: Created TASK for TaskProcessNextStep with HANDLE %d\n"), handleTaskProcessNextStep);
   } else {
-    int iStatus = eTaskGetState(handleTaskProcessNextStep);
-    if (iStatus == eSuspended) {
-      // _DBGPRINTF(PSTR("LEDHelper:EnableTaskProcessNextStep TASK for TaskProcessNextStep with HANDLE %d is suspended, resuming ... \n"), handleTaskProcessNextStep);
-      vTaskResume(handleTaskProcessNextStep);
-    } else {
-      _DBGPRINTF_VERBOSE(PSTR("LEDHelper:EnableTaskProcessNextStep TASK for TaskProcessNextStep already running ... \n"));
-    }
+    /* A notification is never lost: if the task is still running, it runs once more.
+       (vTaskSuspend/vTaskResume lost the wake-up when it came between "done" and the suspend) */
+    xTaskNotifyGive(handleTaskProcessNextStep);
   }
 }
 #endif
@@ -291,13 +287,8 @@ void LEDHelper::EnableTaskFadeOut() {
                             ARDUINO_RUNNING_CORE); /* pin task to core 1 */
     _DBGPRINTF(PSTR(PSTR_LED "TaskFadeOut created HANDLE %d\n"), handleTaskFadeOut);
   } else {
-    int iStatus = eTaskGetState(handleTaskFadeOut);
-    if (iStatus == eSuspended) {
-      _DBGPRINTF(PSTR(PSTR_LED "TaskFadeOut suspended, resuming\n"));
-      vTaskResume(handleTaskFadeOut);
-    } else {
-      _DBGPRINTF_VERBOSE(PSTR("LEDHelper: EnableTaskFadeOut: TASK for TaskFadeOut already running ... \n"));
-    }
+    /* Never lost, see EnableTaskProcessNextStep */
+    xTaskNotifyGive(handleTaskFadeOut);
   }
 }
 
@@ -406,11 +397,8 @@ void LEDHelper::HandleLeds() {
                               ARDUINO_RUNNING_CORE /* SYSTEM_RUNNING_CORE */); /* pin task to core 1 */
       _DBGPRINTF(PSTR(PSTR_LED "TaskDemo created HANDLE %d\n"), handleTaskDemo);
     } else {
-      int iStatus = eTaskGetState(handleTaskDemo);
-      if (iStatus == eSuspended) {
-        _DBGPRINTF(PSTR(PSTR_LED "TaskDemo suspended, resuming\n"));
-        vTaskResume(handleTaskDemo);
-      }
+      /* Never lost, see EnableTaskProcessNextStep */
+      xTaskNotifyGive(handleTaskDemo);
     }
   }
   else if (this->m_bLedMode == LED_MODE_AMBIENT) {
@@ -425,19 +413,11 @@ void LEDHelper::HandleLeds() {
                                 ARDUINO_RUNNING_CORE);
         _DBGPRINTF(PSTR(PSTR_LED "TaskAmbient created HANDLE %d\n"), handleTaskAmbient);
       } else {
-        int iStatus = eTaskGetState(handleTaskAmbient);
-        if (iStatus == eSuspended) {
-          vTaskResume(handleTaskAmbient);
-        }
-      }
-    } else {
-      if (handleTaskAmbient != NULL) {
-        int iStatus = eTaskGetState(handleTaskAmbient);
-        if (iStatus != eSuspended) {
-          vTaskSuspend(handleTaskAmbient);
-        }
+        xTaskNotifyGive(handleTaskAmbient);
       }
     }
+    /* Preset 0: TaskAmbient leaves its loop by itself. Suspending it from outside
+       could stop it while it holds a lock (Serial, FastLED) */
   }
   else if (this->m_bLedMode == LED_MODE_CAM) {
 # if defined(ENABLE_CAM)
@@ -828,6 +808,8 @@ void LEDHelper::SetSideBottomBrightness(byte bNew, bool bEpprom) {
 // --- END PROPERTIES
 
 void LEDHelper::SetLedColorByIdx(int iIndex, byte bWhite, byte bRed, byte bGreen, byte bBlue) {
+  /* The index comes from network packets and web requests (UDP, TCP, serial, setcolors) */
+  if (iIndex < 0 || iIndex >= MAX_LEDS) return;
   //      m_leds[iIndex].w = bWhite;
   m_leds_next[iIndex].r = bRed;
   m_leds_next[iIndex].g = bGreen;
@@ -904,10 +886,6 @@ void LEDHelper::FadeOut(int iFadeOutLength) {
   unsigned long nTimePassed = 0;
   long nExtraSleep = 0;
 
-  /* Get copy of m_leds_next */
-  CRGB leds_next[MAX_LEDS];
-  memcpy(leds_next, m_leds_next, MAX_LEDS * sizeof(struct CRGB));
-
   for (int i = iSteps; i > 0; i--)
   {
     nTimeNow = millis();
@@ -951,6 +929,9 @@ void LEDHelper::FadeOut(int iFadeOutLength) {
 static void hueCalcSectorsSide(CRGB* pLeds, CRGB* pLedsHue, int iStartIdx, int iEndIdx, int numSectors,
     const byte* pHueIndices, byte cornerA, byte cornerB, bool bFirstA, bool bFirstB, const char* pSideName) {
   int iRed = 0, iGreen = 0, iBlue = 0;
+  /* The sides can add up to more than MAX_LEDS (buffer size) */
+  if (iEndIdx > MAX_LEDS) iEndIdx = MAX_LEDS;
+  if (iStartIdx >= iEndIdx || numSectors <= 0) return;
   int iStep = (iEndIdx - iStartIdx) / numSectors;
   if (iStep < 1) iStep = 1;
   int iNumSec = 1;
@@ -1968,9 +1949,7 @@ void LEDHelper::SetAmbientColor(byte bWhite, byte bRed, byte bGreen, byte bBlue)
   this->ZeroConfiguredLeds();
   this->SetIsNewLedData(true);   /* a running step picks it up */
   if (!this->getProcessingLedNextStep()) {
-    /* The task clears the flag shortly before it suspends itself: resume it only once suspended */
-    for (int i = 0; i < 50 && handleTaskProcessNextStep != NULL && eTaskGetState(handleTaskProcessNextStep) != eSuspended; i++)
-      _taskDelay(1);
+    /* Task notifications are never lost, no need to wait for the task to suspend */
     this->setProcessingLedNextStep(true);
     this->EnableTaskProcessNextStep();
   }
@@ -2272,7 +2251,8 @@ void LEDHelper::handleSideBrightnessVertical(void* pVoidleds, int* piLast, byte 
     int iRed = 0;
     int iGreen = 0;
     int iBlue = 0;
-    for (x = *piLast; x < xEnd; x++) {
+    /* The sides can add up to more than MAX_LEDS (buffer size) */
+    for (x = *piLast; x < xEnd && x < MAX_LEDS; x++) {
       // calc brightness level
       iRed = (pLeds[x].r * bBrightnessLevel) / 100;
       iGreen = (pLeds[x].g * bBrightnessLevel) / 100;
@@ -2284,7 +2264,7 @@ void LEDHelper::handleSideBrightnessVertical(void* pVoidleds, int* piLast, byte 
       pLeds[x].b = (byte)(iBlue < 255 ? (iBlue > 0 ? iBlue : 0) : 255);
     }
     // Copy position back to iLast
-    *piLast = x;
+    *piLast = xEnd;
   } else {
     // Only copy position back to iLast
     *piLast = this->GetSetupVertical() + *piLast;
@@ -2300,7 +2280,7 @@ void LEDHelper::handleSideBrightnessHorizontal(void* pVoidleds, int* piLast, byt
     int iRed = 0;
     int iGreen = 0;
     int iBlue = 0;
-    for (x = *piLast; x < xEnd; x++) {
+    for (x = *piLast; x < xEnd && x < MAX_LEDS; x++) {
       // calc brightness level
       iRed = (pLeds[x].r * bBrightnessLevel) / 100;
       iGreen = (pLeds[x].g * bBrightnessLevel) / 100;
@@ -2312,7 +2292,7 @@ void LEDHelper::handleSideBrightnessHorizontal(void* pVoidleds, int* piLast, byt
       pLeds[x].b = (byte)(iBlue < 255 ? (iBlue > 0 ? iBlue : 0) : 255);
     }
     // Copy position back to iLast
-    *piLast = x;
+    *piLast = xEnd;
   } else {
     // Only copy position back to iLast
     *piLast = (this->GetSetupHorizontal() + *piLast);
@@ -2324,13 +2304,13 @@ void LEDHelper::handleSideDisableVertical(void* pVoidleds, int* piLast) {
   // Get Last Position!
   int x = 0;
   int xEnd = this->GetSetupVertical() + *piLast;
-  for (x = *piLast; x < xEnd; x++) {
+  for (x = *piLast; x < xEnd && x < MAX_LEDS; x++) {
     pLeds[x].r = 0;
     pLeds[x].g = 0;
     pLeds[x].b = 0;
   }
   // Copy position back to iLast
-  *piLast = x;
+  *piLast = xEnd;
 }
 void LEDHelper::handleSideDisableHorizontal(void* pVoidleds, int* piLast) {
   // Cast Pointer
@@ -2338,13 +2318,13 @@ void LEDHelper::handleSideDisableHorizontal(void* pVoidleds, int* piLast) {
   // Get Last Position!
   int x = 0;
   int xEnd = this->GetSetupHorizontal() + *piLast;
-  for (x = *piLast; x < xEnd; x++) {
+  for (x = *piLast; x < xEnd && x < MAX_LEDS; x++) {
     pLeds[x].r = 0;
     pLeds[x].g = 0;
     pLeds[x].b = 0;
   }
   // Copy position back to iLast
-  *piLast = x;
+  *piLast = xEnd;
 }
 
 // Task Function Helpers
@@ -2362,9 +2342,10 @@ void TaskFadeOutCode(void * pvParameters) {
     // Fadeout done
     pStaticLedhelper->setFadeOutRunning(false);
 
-    // Suspend ourselves.
-    _DBGPRINTF(PSTR("TaskFadeOut: Suspend TASK after FadeOut - handle %d \n"), handleTaskFadeOut);
-    vTaskSuspend(handleTaskFadeOut);
+    // Wait for the next request (EnableTaskFadeOut)
+    _DBGPRINTF(PSTR("TaskFadeOut: waiting after FadeOut - handle %d \n"), handleTaskFadeOut);
+    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    pStaticLedhelper->setFadeOutRunning(true);
   } while (true);
 }
 
@@ -2388,9 +2369,9 @@ void TaskProcessNextStep(void * pvParameters) {
           // _yield();
         }
     */
-    // Suspend ourselves.
-    _DBGPRINTF_ULTRA(PSTR("TaskProcessNextStep: Suspend TASK after ProcessLedNextStep - handle %d \n"), handleTaskProcessNextStep);
-    vTaskSuspend(handleTaskProcessNextStep);
+    // Wait for the next frame (EnableTaskProcessNextStep)
+    _DBGPRINTF_ULTRA(PSTR("TaskProcessNextStep: waiting after ProcessLedNextStep - handle %d \n"), handleTaskProcessNextStep);
+    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
   } while (true);
 
   _DBGPRINTF(PSTR("TaskProcessNextStep: EXIT\n"));
@@ -2512,8 +2493,8 @@ void TaskDemoCode(void * pvParameters) {
     _taskYIELD();
 
     // Suspend ourselves.
-    _DBGPRINTF(PSTR("TaskCamCode: Suspend TASK for ourself %d \n"), handleTaskDemo);
-    vTaskSuspend(handleTaskDemo);
+    _DBGPRINTF(PSTR("TaskDemoCode: waiting, handle %d \n"), handleTaskDemo);
+    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
   } while (true);
 
   _DBGPRINTF(PSTR("TaskDemoCode: EXIT\n"));
@@ -3024,9 +3005,8 @@ void TaskAmbientCode(void * pvParameters) {
         _taskDelay(frameMs);
       }
     }
-    _DBGPRINTF(PSTR("TaskAmbientCode: leaving AMBIENT or preset=0, suspend\n"));
-    vTaskSuspend(handleTaskAmbient);
-    _taskYIELD();
+    _DBGPRINTF(PSTR("TaskAmbientCode: leaving AMBIENT or preset=0, waiting\n"));
+    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
   } while (true);
 }
 

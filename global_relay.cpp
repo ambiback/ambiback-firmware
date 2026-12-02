@@ -11,25 +11,25 @@ byte global::GetAmbibackDeviceCount() {
   return global::m_ambiback_devices_count;
 }
 const char* global::GetAmbibackDeviceName(byte bIndex) {
-  if (bIndex <= global::m_ambiback_devices_count)
+  if (bIndex < global::m_ambiback_devices_count && bIndex < AMBIBACK_MAX_DEVICES)
     return (const char*) &m_ambiback_devices_name[bIndex][0];
   else
     return PSTR("");
 }
 const char* global::GetAmbibackDeviceID(byte bIndex) {
-  if (bIndex <= global::m_ambiback_devices_count)
+  if (bIndex < global::m_ambiback_devices_count && bIndex < AMBIBACK_MAX_DEVICES)
     return (const char*) &global::m_ambiback_devices_id[bIndex][0];
   else
     return PSTR("");
 }
 const char* global::GetAmbibackDeviceMac(byte bIndex) {
-  if (bIndex <= global::m_ambiback_devices_count)
+  if (bIndex < global::m_ambiback_devices_count && bIndex < AMBIBACK_MAX_DEVICES)
     return (const char*) &global::m_ambiback_devices_mac[bIndex][0];
   else
     return PSTR("");
 }
 const char* global::GetAmbibackDeviceIP(byte bIndex) {
-  if (bIndex <= global::m_ambiback_devices_count)
+  if (bIndex < global::m_ambiback_devices_count && bIndex < AMBIBACK_MAX_DEVICES)
     return (const char*) &global::m_ambiback_devices_ip[bIndex][0];
   else
     return PSTR("");
@@ -38,18 +38,22 @@ void global::SetAmbibackDeviceCount(byte bNew) {
   global::m_ambiback_devices_count = bNew;
 }
 void global::SetAmbibackDeviceName(byte bIndex, char* psz) {
+  if (bIndex >= AMBIBACK_MAX_DEVICES || psz == NULL) return;
   // Copy DeviceName over to Array
   snprintf_P(global::m_ambiback_devices_name[bIndex], DEVICE_NAME_MAX, PSTR("%s"), psz);
 }
 void global::SetAmbibackDeviceID(byte bIndex, char* psz) {
+  if (bIndex >= AMBIBACK_MAX_DEVICES || psz == NULL) return;
   // Copy DeviceID over to Array
   snprintf_P(global::m_ambiback_devices_id[bIndex], AMBIBACK_MAX_IDLEN, PSTR("%s"), psz);
 }
 void global::SetAmbibackDeviceMac(byte bIndex, char* psz) {
+  if (bIndex >= AMBIBACK_MAX_DEVICES || psz == NULL) return;
   // Copy DeviceMAC over to Array
   snprintf_P(global::m_ambiback_devices_mac[bIndex], AMBIBACK_MAX_IDLEN, PSTR("%s"), psz);
 }
 void global::SetAmbibackDeviceIP(byte bIndex, char* psz) {
+  if (bIndex >= AMBIBACK_MAX_DEVICES || psz == NULL) return;
   // Copy DeviceIP over to Array
   snprintf_P(global::m_ambiback_devices_ip[bIndex], AMBIBACK_MAX_IDLEN, PSTR("%s"), psz);
 }
@@ -133,7 +137,7 @@ void global::SetAmbibackRelaymodeEnabled(bool bNew) {
 
   // Restore FRAME Settings
   global::m_pLedHelper->SetFrameLength((byte) global::m_pEepromHelper->GetSettingByte("FrameLength", DEFAULT_FRAME_LENGTH), false);
-  global::m_pLedHelper->SetDelayLength((byte) global::m_pEepromHelper->GetSettingByte("DelayLength", DEFAULT_FRAME_SMOOTHING), false);
+  global::m_pLedHelper->SetDelayLength(global::m_pEepromHelper->GetSettingInt("DelayLength", DEFAULT_DELAY_LENGTH), false);
   global::SetMotionPreset( global::m_pEepromHelper->GetSettingInt("MotionPreset", 2), false);
 }
 void global::SetAmbibackRelayIPAddr(char* pszNew, bool bEpprom) {
@@ -159,7 +163,7 @@ void global::SetAmbibackRelayIPAddr(char* pszNew, bool bEpprom) {
 void global::SetAmbibackRelaySsid(char* pszNew, bool bEpprom) {
   size_t strLen = 0;
   if (pszNew != NULL) {
-    strLen = strlen(pszNew);
+    strLen = strnlen(pszNew, WLAN_SSID_MAX - 1);   /* values from NVS, WPS or a relay answer can be longer */
     memcpy(global::m_ambiback_relay_ssid, pszNew, strLen);
     global::m_ambiback_relay_ssid[strLen] = '\0';
   } else {
@@ -175,7 +179,7 @@ void global::SetAmbibackRelaySsid(char* pszNew, bool bEpprom) {
 void global::SetAmbibackRelayPass(char* pszNew, bool bEpprom) {
   size_t strLen = 0;
   if (pszNew != NULL) {
-    strLen = strlen(pszNew);
+    strLen = strnlen(pszNew, WLAN_KEY_MAX - 1);   /* values from NVS, WPS or a relay answer can be longer */
     memcpy(global::m_ambiback_relay_password, pszNew, strLen);
     global::m_ambiback_relay_password[strLen] = '\0';
   } else {
@@ -269,7 +273,10 @@ bool global::CheckInitializeAmbibackRelaymode(char* pszRemoteIP) {
     String payload = s_relayHttp.getString();
     _DBGPRINTF_ULTRA(PSTR("global: InitializeAmbibackRelaymode: Http response payload: %.*s\n"), (payload.length() < 924 ? payload.length() : 924), payload.c_str());
 
-    if (payload.length() > 0) {
+    /* The real parameter JSON is a few KB; cJSON recurses per nesting level on the LED task stack */
+    if (payload.length() > 16384) {
+      global::errprintf_P(PSTR("global: InitializeAmbibackRelaymode: answer from %s too large (%d bytes)\n"), pszRemoteIP, (int) payload.length());
+    } else if (payload.length() > 0) {
       _DBGPRINTF(PSTR("global: InitializeAmbibackRelaymode: SUCCESSFULLY obtained device parameters from %s\n"), pszRemoteIP);
 
       // Check if our entertain group exists
@@ -289,9 +296,13 @@ bool global::CheckInitializeAmbibackRelaymode(char* pszRemoteIP) {
         char* pszAPKEY =  (json_deviceappass != NULL && json_deviceappass->valuestring != NULL ? json_deviceappass->valuestring : NULL);
 
         // Temporary overwrite LED Settings
-        global::m_pLedHelper->SetSetupVertical((byte) iVertical, false);
-        global::m_pLedHelper->SetSetupHorizontal((byte) iHorizontal, false);
-        global::m_pLedHelper->SetSetupDirection((byte) iDirection, false);
+        /* Missing fields (VALUE_NOT_FOUND) would become 255 */
+        if (iVertical > 0 && iVertical <= 255)
+          global::m_pLedHelper->SetSetupVertical((byte) iVertical, false);
+        if (iHorizontal > 0 && iHorizontal <= 255)
+          global::m_pLedHelper->SetSetupHorizontal((byte) iHorizontal, false);
+        if (iDirection >= 0 && iDirection <= 255)
+          global::m_pLedHelper->SetSetupDirection((byte) iDirection, false);
 
         // Temporary overwrite FRAME Settings
         global::m_pLedHelper->SetFrameLength((byte) RELAY_FRAME_LENGTH, false);

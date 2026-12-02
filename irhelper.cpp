@@ -20,11 +20,12 @@ void IRHelper::checkIRdata() {
   /* Check for IR data */
   if (!m_bIRreceived && pIRrecv->decode(&m_irresults)) {
     
-    _DBGPRINTF(PSTR("Received IR Type: 0x%08x, Value: 0x%08x, Address: 0x%08x, Command: 0x%08x\n"), 
-      m_irresults.decode_type,
-      m_irresults.value,
-      m_irresults.address,
-      m_irresults.command);
+    /* value is 64 bit: print it with %llx, or the following arguments shift */
+    _DBGPRINTF(PSTR("Received IR Type: 0x%08x, Value: 0x%016llx, Address: 0x%08x, Command: 0x%08x\n"),
+      (int)m_irresults.decode_type,
+      (unsigned long long)m_irresults.value,
+      (unsigned int)m_irresults.address,
+      (unsigned int)m_irresults.command);
 
     // Get Last Value
     m_uilastreceivedir = m_irresults.value; 

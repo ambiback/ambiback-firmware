@@ -1019,12 +1019,14 @@ bool HueHelper::HueStartDtls() {
       _DBGPRINTF(PSTR("HueHelper: HueStartDtls: Light enabled %d/%s\n"), m_hue_device_ids[i], m_hue_devices[i]);
       size_t stLightstLen = strlen(szLights);
       if (m_hue_device_ids[i] != HUE_NOT_INITIALIZED) {
-        // Convert INT to STR
-        itoa(m_hue_device_ids[i], &szIntToStr[0], MAX_INT_TO_STR);
-        // Append ID to string
-        strcat (szLights, (stLightstLen > 0 ? ", \"" : "\""));
-        strcat (szLights, szIntToStr);
-        strcat (szLights, "\"");
+        /* Append ID to string, bounded (the IDs come from the bridge and can be long) */
+        int iAdded = snprintf(szLights + stLightstLen, sizeof(szLights) - stLightstLen, "%s\"%d\"",
+                              (stLightstLen > 0 ? ", " : ""), m_hue_device_ids[i]);
+        if (iAdded < 0 || (size_t)iAdded >= sizeof(szLights) - stLightstLen) {
+          szLights[stLightstLen] = '\0';   /* does not fit, drop this light */
+          break;
+        }
+
         /*
         snprintf_P(szLights + stLightstLen, MAX_HUE_MAXID-stLightstLen, PSTR("%s\"%d\""), 
           (stLightstLen > 0 ? ", \n" : ""), 
@@ -1402,6 +1404,7 @@ void TaskHueLoop(void * pvParameters) {
           char* pszBegin = (char*) payload.c_str(); // Skip first opening braket
           char* pszWorker = (char*) payload.c_str();
           const char* pszSearch = "\"swversion\"";      // Search string
+          char* pszEnd = (char*) payload.c_str() + payload.length();   /* the terminating zero */
           char  szResult[MAX_HUE_MAXNAME];        // Result string
           size_t stLenPayload = payload.length(); // length of string to be searched
           size_t stLenSearch = strlen(pszSearch); // length of word to be searched
@@ -1420,8 +1423,13 @@ void TaskHueLoop(void * pvParameters) {
               if (*pszWorker == '}') {
                 pszWorker++; // Found Closing braket ID, next char
                 stLenWorker = pszWorker - pszBegin;
-*pszWorker = '}'; //close braket 
-*(pszWorker+1) = '\0'; //Terminate at this position
+                /* Last light: the chunk already ends with the closing braket. Never write at
+                   or past pszEnd (the terminator, or past the String's buffer) */
+                bool bLastChunk = (pszWorker + 1 >= pszEnd);
+                if (!bLastChunk) {
+                  *pszWorker = '}'; //close braket
+                  *(pszWorker+1) = '\0'; //Terminate at this position
+                }
 
                 // Parse JSON
                 cJSON *json = cJSON_Parse((const char*)pszBegin);
@@ -1433,6 +1441,9 @@ void TaskHueLoop(void * pvParameters) {
 
                   // Loop through devices
                   cJSON_ArrayForEach(json_light, json) {
+                    /* One chunk can hold several lights: check the limit before every write */
+                    if (m_hue_devices_count >= MAX_HUE_DEVICES)
+                      break;
                     
                     // Get Hue device ID from ROOT
                     if (json_light->string != NULL)
@@ -1441,8 +1452,9 @@ void TaskHueLoop(void * pvParameters) {
                     cJSON *json_name = cJSON_GetObjectItemCaseSensitive(json_light, "name");
                     cJSON *json_uniqueid = cJSON_GetObjectItemCaseSensitive(json_light, "uniqueid");
                 
-                    if (json_uniqueid != NULL && iID >= 0) {
-                      _DBGPRINTF(PSTR("HueHelper: TaskHueLoop: HUE_TASK_MODE_INIT Found Hue Device '%s' with ID '%d', Unqiue ID '%s' \n"), json_name->valuestring, iID, json_uniqueid->valuestring);
+                    if (cJSON_IsString(json_uniqueid) && json_uniqueid->valuestring != NULL && iID >= 0) {
+                      _DBGPRINTF(PSTR("HueHelper: TaskHueLoop: HUE_TASK_MODE_INIT Found Hue Device '%s' with ID '%d', Unqiue ID '%s' \n"),
+                        (cJSON_IsString(json_name) && json_name->valuestring != NULL ? json_name->valuestring : "?"), iID, json_uniqueid->valuestring);
                 
                       // add to deteced hue devices
                       size_t stLen = strlen(json_uniqueid->valuestring); 
@@ -1475,7 +1487,13 @@ void TaskHueLoop(void * pvParameters) {
                   break; 
                 }
                 
-*pszWorker  = '{'; //open braket 
+                if (bLastChunk) {
+                  /* Done: the outer strstr finds nothing more */
+                  pszWorker = pszEnd;
+                  pszBegin = pszEnd;
+                  break;
+                }
+*pszWorker  = '{'; //open braket
 *(pszWorker+1)= '"'; // FIX JSON Begin
 
                 // Set new Begin Pointer

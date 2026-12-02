@@ -56,6 +56,9 @@ void SerialHelper::checkSerial() {
       if (iByte == '%') {
         // terminate string first!
         szCmd[0] = '\0'; 
+        /* New command: start at the beginning of szCmd (after %LEDDATA iIdx is far past it) */
+        iIdx = 0;
+        bFound = false;
         
         // Set to invalid byte!
         do {
@@ -84,7 +87,7 @@ void SerialHelper::checkSerial() {
             // Break Loop!
             break;
           }
-        } while(!bFound && iIdx < SERIAL_CMD_MAXLENGTH); // Abort if no more data avail or buffer size reached!
+        } while(!bFound && iIdx < SERIAL_CMD_MAXLENGTH - 1); /* room for the terminating zero */ // Abort if no more data avail or buffer size reached!
         szCmd[iIdx] = '\0'; //terminate command
 
         // Output DEBUG
@@ -234,7 +237,7 @@ void SerialHelper::checkSerial() {
           }  while(iByte != SERIAL_INVALIDBYTE && 
                   (millis() - timeData) < SERIAL_LEDDATA_TIMEOUT && 
                   !bFound && 
-                  iIdx < WLAN_SSID_MAX); // Abort if no more data avail or buffer size reached!
+                  iIdx < WLAN_SSID_MAX - 1); /* room for the terminating zero */ // Abort if no more data avail or buffer size reached!
           szSSID[iIdx] = '\0'; //terminate SSID          
 
           // Get KEY
@@ -261,7 +264,7 @@ void SerialHelper::checkSerial() {
           }  while(iByte != SERIAL_INVALIDBYTE && 
                   (millis() - timeData) < SERIAL_LEDDATA_TIMEOUT && 
                   !bFound && 
-                  iIdx < WLAN_KEY_MAX); // Abort if no more data avail or buffer size reached!
+                  iIdx < WLAN_KEY_MAX - 1); /* room for the terminating zero */ // Abort if no more data avail or buffer size reached!
           szKEY[iIdx] = '\0'; //terminate SSID
 
           // Try WIFI Connect
@@ -299,7 +302,7 @@ void SerialHelper::checkSerial() {
           }  while(iByte != SERIAL_INVALIDBYTE && 
                   (millis() - timeData) < SERIAL_LEDDATA_TIMEOUT && 
                   !bFound && 
-                  iIdx < INT_VARIABLE_MAX); // Abort if no more data avail or buffer size reached!
+                  iIdx < INT_VARIABLE_MAX - 1); /* room for the terminating zero */ // Abort if no more data avail or buffer size reached!
           szMODE[iIdx] = '\0'; //terminate SSID          
 
           if (strlen(szMODE) > 0) {
@@ -353,7 +356,7 @@ void SerialHelper::checkSerial() {
           }  while(iByte != SERIAL_INVALIDBYTE && 
                   (millis() - timeData) < SERIAL_LEDDATA_TIMEOUT && 
                   !bFound && 
-                  iIdx < AMBIBACK_MAX_IDLEN); // Abort if no more data avail or buffer size reached!
+                  iIdx < AMBIBACK_MAX_IDLEN - 1); /* room for the terminating zero */ // Abort if no more data avail or buffer size reached!
           szRELAY[iIdx] = '\0'; //terminate SSID          
 
           if (strlen(szRELAY) > 0) {
