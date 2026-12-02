@@ -1,0 +1,114 @@
+global_presets.cpp
+  s_a9bbe27062055f::t_86bca991ecec71 70
+  s_a9bbe27062055f::t_f833f9361d09e0 132
+globalincludes.h
+  s_a9bbe27062055f::t_29f63fe13492d8 24
+AGENTS.md
+  s_a9bbe27062055f::t_29f63fe13492d8 14
+ambiwebserver_pages.cpp
+  s_a9bbe27062055f::t_5a98c19d6eb8e0 181,219,397-399,401-403
+  s_a9bbe27062055f::t_9db243676d086d 369
+  s_a9bbe27062055f::t_1ace1cab5a2a19 202-207,210-212,217-218
+  s_a9bbe27062055f::t_c42c7ec0cd81e2 168-172,177-179
+  s_a9bbe27062055f::t_10331b056966d9 249-251
+  s_a9bbe27062055f::t_173c0e16c1b88a 180
+dreamscreen.cpp
+  s_a9bbe27062055f::t_3ca544533ecfba 242-243,251-257,340,347,504-505,507,510-512
+README.de.md
+  s_a9bbe27062055f::t_29f63fe13492d8 11
+global.cpp
+  s_a9bbe27062055f::t_f59cec7e9b43dc 590-592
+  s_a9bbe27062055f::t_c39ef82bff8d56 618-620
+  s_a9bbe27062055f::t_86bca991ecec71 379
+tcpserver.cpp
+  s_a9bbe27062055f::t_b107bd2a904446 99-102
+  s_a9bbe27062055f::t_ca5eb56c8279f7 169-170,174-178,180-181,183
+  s_a9bbe27062055f::t_de22b6b066df8f 261
+  s_a9bbe27062055f::t_de380416c06d9c 388-392,394
+  s_a9bbe27062055f::t_724efa0e4b04f9 68
+  s_a9bbe27062055f::t_51ca40231ed75c 417-428
+  s_a9bbe27062055f::t_4962f36a21de10 289-292
+AmbiBack.Controller.ino
+  s_a9bbe27062055f::t_d087c188886105 1080
+  s_a9bbe27062055f::t_9cdb463e602de0 993-1004,1006-1009
+  s_a9bbe27062055f::t_e01c89aefe9388 1029
+  s_a9bbe27062055f::t_55562525ee8746 1078
+ambiHTTPUpdate.cpp
+  s_a9bbe27062055f::t_82822dd70962b2 420
+ambiwebserver.cpp
+  s_a9bbe27062055f::t_be5d971fd92645 98
+global_relay.cpp
+  s_a9bbe27062055f::t_86bca991ecec71 140
+  s_a9bbe27062055f::t_6d2c708a0da8c7 14,20,26,32,41,46,51,56,166,182
+  s_a9bbe27062055f::t_02c2323017b52d 304-305
+  s_a9bbe27062055f::t_2d5ca6facf1d83 276-279
+  s_a9bbe27062055f::t_0664185619fd4c 299-303
+irhelper.cpp
+  s_a9bbe27062055f::t_34d5bd1f549ee4 23-28
+global_wifi.cpp
+  s_a9bbe27062055f::t_6d2c708a0da8c7 872,887
+camprocessor.cpp
+  s_a9bbe27062055f::t_b86259e696d2cb 961-962
+  s_a9bbe27062055f::t_d5d8c622338f38 1245-1246
+  s_a9bbe27062055f::t_c9e2f709667c4f 259-260
+  s_a9bbe27062055f::t_9c6a1300f07a08 271-272
+README.md
+  s_a9bbe27062055f::t_29f63fe13492d8 11
+ledhelper.cpp
+  s_a9bbe27062055f::t_9a3344f4296b28 268-270
+  s_a9bbe27062055f::t_358f701f3cf482 2307,2313
+  s_a9bbe27062055f::t_db5e5773f9508c 2345-2348
+  s_a9bbe27062055f::t_0cfa15fa7f8d2e 2321,2327
+  s_a9bbe27062055f::t_341971cc655684 416,419-420
+  s_a9bbe27062055f::t_36b12fa309b2d0 3008-3009
+  s_a9bbe27062055f::t_081d033f7ed761 2496-2497
+  s_a9bbe27062055f::t_e8d90f491739b8 2255,2283
+  s_a9bbe27062055f::t_cc4aba77247bbe 932-934
+  s_a9bbe27062055f::t_a5b7d8b40e61b7 400-401
+  s_a9bbe27062055f::t_ba40220a8e6223 1952
+  s_a9bbe27062055f::t_b702848e6a6bbc 2267
+  s_a9bbe27062055f::t_32eee340f5fac9 2295
+  s_a9bbe27062055f::t_191de98119d503 290-291
+  s_a9bbe27062055f::t_9ce5b3aed10f8a 2372-2374
+  s_a9bbe27062055f::t_b4ed2d727709a1 811-812
+  s_a9bbe27062055f::t_f7b2cb0f4bf2b4 2254
+ambiwebserver_api.cpp
+  s_a9bbe27062055f::t_cd188a5c07d80f 993-994
+debughelper.cpp
+  s_a9bbe27062055f::t_fcb128f19aced5 163-167
+  s_a9bbe27062055f::t_7a3e8c43414c6a 212-216
+eepromhelper.cpp
+  s_a9bbe27062055f::t_2588484c1b76e0 193,257
+global_oled.cpp
+  s_a9bbe27062055f::t_9531151947589b 108
+  s_a9bbe27062055f::t_28c44b496d6431 96-97
+  s_a9bbe27062055f::t_f4162daf51b88e 101
+syslog.cpp
+  s_a9bbe27062055f::t_3ca544533ecfba 122,133-135,137-147,149-152,155-156,244-250
+  s_a9bbe27062055f::t_df7d26b5913272 253
+huehelper.cpp
+  s_a9bbe27062055f::t_559fbfcf76868f 1022-1029,1407,1426-1432,1444-1446,1455-1457,1490-1496
+serialhelper.cpp
+  s_a9bbe27062055f::t_466bc6ca14ac08 59-61,90,240,267,305,359
+udpserver.cpp
+  s_a9bbe27062055f::t_27ddfb1ffbc4e9 241
+  s_a9bbe27062055f::t_f43a23351c7af6 283-296
+  s_a9bbe27062055f::t_34b4cb4b4df399 426
+  s_a9bbe27062055f::t_3216d7c1c594db 423
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8a4b5881e9409156aba9010bb2c327f7dc64d176",
+  "prompts": {},
+  "sessions": {
+    "s_a9bbe27062055f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0e77f47a-e683-4338-a007-f59526d3905f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Andre Lorbach <1675286+alorbach@users.noreply.github.com>"
+    }
+  }
+}
