@@ -9,6 +9,10 @@
 #include "esp_wifi.h"
 #include "esp_heap_caps.h"
 
+/* Page for /ui, from ambiback-ui docs/device-loader.html. If the full UI does not start
+   within 8 s (no internet), it links to the basic page. */
+static const char data_ui_loader_html[] PROGMEM = R"rawliteral(<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="color-scheme" content="light dark"><title>AmbiBack</title><style>#ab-wait{font:16px system-ui,sans-serif;text-align:center;padding:48px 16px;color:#565d6b}#ab-wait a{display:inline-block;margin-top:12px;padding:12px 16px;border-radius:10px;background:#2457c5;color:#fff;text-decoration:none}</style></head><body><div id="root"></div><div id="ab-wait">AmbiBack &hellip;</div><script>(function(){var w=document.getElementById("ab-wait");var f=function(){if(window.__AMBIBACK_STARTED__)return;w.innerHTML='The full interface could not be loaded. It needs internet access.<br><a href="/">Open the basic page</a>'};var s=document.createElement("script");s.src="https://ambiback.github.io/ambiback-ui/device.js";s.onerror=f;document.head.appendChild(s);setTimeout(f,8000);var h=setInterval(function(){if(window.__AMBIBACK_STARTED__){w.remove();clearInterval(h)}},200)})()</script></body></html>)rawliteral";
+
 // Task handle for OTA (used by pages; set in constructor)
 TaskHandle_t handleTaskUpdate;
 
@@ -475,7 +479,8 @@ void AmbiWebServer::InitServer() {
   pWebServer->on(PSTR("/"), &handleIndex);
   pWebServer->on(data_index_html_path, &handleIndex);
   pWebServer->on(PSTR("/ui"), HTTP_GET, [] (AsyncWebServerRequest *request){
-    request->redirect(PSTR("https://ambiback.github.io/ambiback-ui/"));
+    /* Loads the full UI from GitHub Pages; it then talks to the device on this origin */
+    request->send_P(200, TEXT_HTML, data_ui_loader_html);
   });
   pWebServer->on(PSTR("/reboot"), HTTP_GET, &handleReboot);
   pWebServer->on(PSTR("/startwps"), HTTP_GET, &handleWifiWps);
