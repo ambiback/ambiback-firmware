@@ -120,6 +120,18 @@ Files changed:
 - Keep subject line under 72 characters when possible
 - Body can be more detailed, explaining the rationale
 
+### Verify builds in CI, not locally
+
+Do **not** build all device types locally. The `release-builds.yml` workflow builds all 13 devices in parallel on every push to a pull request that touches `.cpp`, `.h`, `.ino`, `web/` or `build/`. That is faster than a local build, which runs one device after the other.
+
+1. Commit the change and push it to a pull request (open one if there is none yet).
+2. Wait for the CI checks (`build (<device>)`, `package`), e.g. `gh pr checks <number> --watch`.
+3. If a build fails, read its log (`gh run view <run-id> --log-failed`), fix it, push again.
+
+- A local build of **one** device is fine for a quick check, e.g. when the CI log is not enough to find an error.
+- Do not add the `test-build` label on your own: it publishes the build to the web flasher. Ask the user first.
+- Report a change as "builds in CI", not as tested: CI builds do not replace a test on hardware.
+
 ## Core Architecture
 
 ### Main Entry Point
@@ -501,6 +513,8 @@ The embedded web UI is built from `web/HTML/` and `web/HTML_MIN/`; the generated
 3. Configure feature flags as needed
 4. Compile in Arduino IDE
 5. Upload via USB or OTA
+
+Agents verify builds through the pull request CI instead, see [Verify builds in CI, not locally](#verify-builds-in-ci-not-locally).
 
 ### Compiler Size Optimization
 Copy `platform.local.txt` to Arduino ESP32 package:
