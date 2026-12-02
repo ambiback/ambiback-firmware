@@ -67,7 +67,7 @@ void global::SetBrightnessPreset(int iIndex, bool bEpprom) {
     global::m_pLedHelper->SetColorValueGain(500, false);
   } else {
     // Load from store EEPROM
-    global::m_pLedHelper->SetBrightness(global::m_pEepromHelper->GetSettingByte("Brightness", 255), false);
+    global::m_pLedHelper->SetBrightness(global::m_pEepromHelper->GetSettingInt("Brightness", 255), false);
     global::m_pLedHelper->SetColorValueGain(global::m_pEepromHelper->GetSettingInt("ColorValueGain", 100), false);
   }
 
@@ -129,7 +129,7 @@ void global::SetAmbientIntensity(int iNew, bool bEpprom) {
   if (iNew > 100) iNew = 100;
   global::m_iAmbientIntensity = iNew;
   if (bEpprom)
-    global::m_pEepromHelper->SetSettingInt("AmbientIntensity", iNew);
+    global::m_pEepromHelper->SetSettingInt("AmbientIntens", iNew);
   _DBGPRINTF_ULTRA(PSTR("global:SetAmbientIntensity to %d\n"), global::m_iAmbientIntensity);
 }
 

@@ -990,8 +990,8 @@ void handleSetParameter(AsyncWebServerRequest *request) {
   #if defined(ESP32)
             // Trigger extra Debug output
             _DBGPRINTF(PSTR("global: debug: DeviceID: '%s/%s', DeviceName: '%s'\n"), global::GetDeviceID(), global::GetDeviceIDMac(), global::GetDeviceName());
-            _DBGPRINTF(PSTR("global: debug: ESP32 EfuseMac: %#016x, FlashChipSize: %d, FreeSketchSpace: %d, TCP_MSS: %d\n"), 
-              ESP.getEfuseMac(),
+            _DBGPRINTF(PSTR("global: debug: ESP32 EfuseMac: %#016llx, FlashChipSize: %d, FreeSketchSpace: %d, TCP_MSS: %d\n"),
+              (unsigned long long)ESP.getEfuseMac(),
               ESP.getFlashChipSize(),
               ESP.getFreeSketchSpace(),
               TCP_MSS

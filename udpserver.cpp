@@ -238,7 +238,7 @@ void handleUdpPacket(AsyncUDPPacket packet) {
 
         /* Process Color Bytes */
         int iColorIndex = 0; 
-        for(size_t st=UDP_CHUNKSIZE; (st < stExpectedLen); st+=UDP_CHUNKSIZE) {
+        for(size_t st=UDP_CHUNKSIZE; (st < stExpectedLen && iColorIndex < MAX_LEDS); st+=UDP_CHUNKSIZE) {
           /* Set Color LED Code   | White, Red, Green, Blue */
           global::m_pLedHelper->SetLedColorByIdx(iColorIndex++, *(pData+st), *(pData+st+1), *(pData+st+2), *(pData+st+3)); 
         }
@@ -280,6 +280,20 @@ void handleUdpPacket(AsyncUDPPacket packet) {
       // make sure pData is terminate!
       if (*(pData+(packet.length()-1)) != '\0')
         *(pData+(packet.length()-1)) = '\0';
+      /* cJSON parses nested JSON recursively: a deeply nested packet would overflow the
+         small async_udp stack. A discovery answer is flat, allow little nesting only. */
+      int iDepth = 0, iMaxDepth = 0;
+      for (size_t st = 0; st < packet.length() && pData[st] != '\0'; st++) {
+        if (pData[st] == '{' || pData[st] == '[') {
+          if (++iDepth > iMaxDepth) iMaxDepth = iDepth;
+        } else if (pData[st] == '}' || pData[st] == ']') {
+          iDepth--;
+        }
+      }
+      if (iMaxDepth > 4) {
+        _DBGPRINTF(PSTR("UdpServer:handleUdpPacket JSON nested too deep (%d) - DISCARD\n"), iMaxDepth);
+        return;
+      }
       cJSON *json = cJSON_Parse((const char*) pData);
       if (json != NULL) {
         // Try to read data!
@@ -406,10 +420,10 @@ void handleUdpPacket(AsyncUDPPacket packet) {
       // Send direct UDP
       bSendSuccess = UdpServer::m_pUdpServer->SendUdpMessage((uint8_t*) szBroadcast, stLen, remoteClient, UdpServer::m_pUdpServer->GetPort());
       if (bSendSuccess) {
-        _DBGPRINTF(PSTR("UdpServer: UDP BROADCAST answer to %s send SUCCESS!\n"), remoteClient.toString() );
+        _DBGPRINTF(PSTR("UdpServer: UDP BROADCAST answer to %s send SUCCESS!\n"), remoteClient.toString().c_str() );
       } else {
         _ERRPRINTF(PSTR("LEDHelper:RelayLedData: UDP BROADCAST answer %s datalen %d send FAIL with Status=%#08x(%s) !\n"), 
-          remoteClient.toString(), 
+          remoteClient.toString().c_str(), 
           stLen,
           UdpServer::m_pUdpServer->GetLastErr(), 
           esp_err_to_name(UdpServer::m_pUdpServer->GetLastErr()) );

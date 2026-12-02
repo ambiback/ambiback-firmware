@@ -239,14 +239,21 @@ bool DreamScreen::AnalyzeUdpPacket(DreamScreenPacket* pDsPacket, AsyncUDPPacket*
   bool bReturn = false;
   size_t stLength = pPacket->length(); 
 
-  // Check for valid packet length  
-  if (stLength >= 5 ) {
+  // Check for valid packet length: 6 byte header + CRC byte
+  if (stLength >= DREAMSCREEN_HEADER_LENGTH + 1 ) {
     byte* pBytes = pPacket->data(); 
     pDsPacket->bStartPacket = *(pBytes+0);
     pDsPacket->bPacketLength = *(pBytes+1) - DREAMSCREEN_MIN_PACKET_LENGTH; // Only limit to actual PayLoad length!
     pDsPacket->bGroupAddress = *(pBytes+2);
     pDsPacket->bFlags = *(pBytes+3);
     pDsPacket->u16Command = (uint16_t)( (*(pBytes+4) << 8 ) | (*(pBytes+5) & 0xff) );//  (*(pBytes+4) & 0xFF) << 8 | (*(pBytes+5) & 0xFF) >> 8);
+
+    /* The payload length in the header must fit into the packet we got,
+       the handlers read bPacketLength bytes after the header */
+    if ((size_t)pDsPacket->bPacketLength + DREAMSCREEN_HEADER_LENGTH + 1 > stLength) {
+      _DBGPRINTF_ULTRA(PSTR("DreamScreen:AnalyzeUdpPacket payload length %d does not fit packet length %d\n"), pDsPacket->bPacketLength, stLength);
+      return false;
+    }
 
     int iPayloadLen = stLength - 5 /*Head*/ - 1 /*CRC*/; 
     if (iPayloadLen > 0 && iPayloadLen < DREAMSCREEN_MAX_PACKET_LENGTH ) {
@@ -330,14 +337,14 @@ byte DreamScreen::GetDreamscreenGroupsCount() {
 }
 
 byte DreamScreen::GetDreamscreenGroupID(int iIndex) {
-  if (iIndex <= m_dreamscreen_groups_count) 
+  if (iIndex >= 0 && iIndex < m_dreamscreen_groups_count)
     return m_dreamscreen_groupids[iIndex];
   else 
     return 0x00; 
 }
 
 const char* DreamScreen::GetDreamscreenGroupName(int iIndex) {
-  if (iIndex <= m_dreamscreen_groups_count) 
+  if (iIndex >= 0 && iIndex < m_dreamscreen_groups_count)
     return (const char*) &m_dreamscreen_groups[iIndex][0];
   else 
     return PSTR("");
@@ -494,12 +501,15 @@ void handleDreamScreenPackets(AsyncUDPPacket packet) {
     // Process DreamScreen Packet here
     if (dsPacket.u16Command == (short)CurrentState) {
       if (dsPacket.bPacketLength >= 33) {
-        char szDeviceName[DREAMSCREEN_MAX_STRING]; 
-        char szGroupName[DREAMSCREEN_MAX_STRING]; 
+        char szDeviceName[DREAMSCREEN_MAX_STRING + 1];
+        char szGroupName[DREAMSCREEN_MAX_STRING + 1];
 
-        // Copy Strings over
+        // Copy Strings over (names can use all 16 bytes: terminate them)
         strncpy(&szDeviceName[0], (const char *) pBytes+DREAMSCREEN_HEADER_LENGTH, DREAMSCREEN_MAX_STRING);
         strncpy(&szGroupName[0], (const char *) pBytes+DREAMSCREEN_HEADER_LENGTH+16, DREAMSCREEN_MAX_STRING);
+        szDeviceName[DREAMSCREEN_MAX_STRING] = '\0';
+        szGroupName[DREAMSCREEN_MAX_STRING] = '\0';
+
 
         // Copy GroupNumber
         byte bGroupNumber = *(pBytes+DREAMSCREEN_HEADER_LENGTH+32); 

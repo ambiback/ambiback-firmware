@@ -165,8 +165,18 @@ String indexProcessor(const String& var) {
 }
 
 // --- OTA & generic ---
+/* The upload request that owns the global Update object. A second upload, or one during the
+   HTTP OTA (TaskUpdate), must not write into, end or abort an update it did not start */
+static AsyncWebServerRequest* s_pUploadOwner = NULL;
+static AsyncWebServerRequest* s_pUploadRefused = NULL;
+
 void handleUpdate(AsyncWebServerRequest *request) {
   if (!requireAdmin(request)) {
+    return;
+  }
+  if (request == s_pUploadRefused) {
+    s_pUploadRefused = NULL;
+    request->send(409, TEXT_PLAIN, PSTR("Firmware update already running"));
     return;
   }
   _DBGPRINTF(PSTR("WebServer:handleUpdate: %s\n"), !Update.hasError()?"OK":"FAIL");
@@ -189,12 +199,23 @@ void handleUpdateUpload(AsyncWebServerRequest *request, String filename, size_t 
   }
 #if defined(ESP32)
   if(index == 0) {
+    if (global::GetFirmwareRunning() || Update.isRunning()) {
+      global::errprintf_P(PSTR("WebServer:handleUpdateUpload: firmware update already running, upload refused\n"));
+      s_pUploadRefused = request;
+      return;
+    }
+    s_pUploadOwner = request;
     global::SetFirmwareRunning( true );
     // Client gone before the upload was complete: do not stay in update mode
-    request->onDisconnect([]() {
+    request->onDisconnect([request]() {
+      if (s_pUploadOwner != request) return;
+      s_pUploadOwner = NULL;
       if (Update.isRunning()) Update.abort();
       if (!global::GetShouldReboot()) global::SetFirmwareRunning( false );
     });
+  }
+  if (request != s_pUploadOwner) {
+    return;   /* refused upload: ignore its data */
   }
   if (xPortGetCoreID() == CONFIG_ASYNC_TCP_RUNNING_CORE) {
     disableCore0WDT();
@@ -225,6 +246,9 @@ void handleUpdateUpload(AsyncWebServerRequest *request, String filename, size_t 
       _DBGPRINTF(PSTR("WebServer:handleUpdateUpload: Update error #3: \n"));
       Update.printError(Serial);
     }
+#if defined(ESP32)
+    s_pUploadOwner = NULL;
+#endif
   }
 
   if (xPortGetCoreID() == CONFIG_ASYNC_TCP_RUNNING_CORE) {
@@ -342,7 +366,7 @@ void handleAutoUpdate(AsyncWebServerRequest *request) {
         if (handleTaskUpdate == NULL) {
           xTaskCreatePinnedToCore(&TaskUpdateCode,
                                   "TaskUpdate",
-                                  4096,
+                                  8192,   /* HTTPClient, TLS-free HTTP OTA and debug output need more than 4 KB */
                                   NULL,
                                   DEFAULT_TASK_PRIORITY,
                                   &handleTaskUpdate,
@@ -370,7 +394,13 @@ void handleGetFirmwareIndex(AsyncWebServerRequest *request) {
   HTTPClient http;
   String url = String(HTTP_BASE_URL) + F("/index.json");
   http.begin(url);
+  /* Runs in async_tcp (5 s watchdog): never wait long for the server */
+  http.setConnectTimeout(1500);
+  http.setTimeout(2000);
   int httpCode = http.GET();
+  if (httpCode == HTTP_CODE_OK && http.getSize() > 32768) {
+    httpCode = HTTP_CODE_PAYLOAD_TOO_LARGE;   /* do not load a huge answer into the heap */
+  }
   if (httpCode == HTTP_CODE_OK) {
     String payload = http.getString();
     http.end();

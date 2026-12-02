@@ -93,18 +93,19 @@ void global::uiInit() {
 }
 
 void global::oledDrawStringQueue(String str1, String str2, String str3) {
-  size_t stLength = (str1.length() >= SSD1306_MAXSTR ? SSD1306_MAXSTR : str1.length());
+  /* Room for the terminating zero */
+  size_t stLength = (str1.length() >= SSD1306_MAXSTR ? SSD1306_MAXSTR - 1 : str1.length());
   memcpy(&m_szStr1, str1.c_str(), stLength);
   m_szStr1[stLength] = '\0';
   if (!str2.isEmpty()) {
-    stLength = (str2.length() >= SSD1306_MAXSTR ? SSD1306_MAXSTR : str2.length());
+    stLength = (str2.length() >= SSD1306_MAXSTR ? SSD1306_MAXSTR - 1 : str2.length());
     memcpy(&m_szStr2, str2.c_str(), stLength);
     m_szStr2[stLength] = '\0';
   } else {
     m_szStr2[0] = '\0';
   }
   if (!str3.isEmpty()) {
-    stLength = (str3.length() >= SSD1306_MAXSTR ? SSD1306_MAXSTR : str3.length());
+    stLength = (str3.length() >= SSD1306_MAXSTR ? SSD1306_MAXSTR - 1 : str3.length());
     memcpy(&m_szStr3, str3.c_str(), stLength);
     m_szStr3[stLength] = '\0';
   } else {

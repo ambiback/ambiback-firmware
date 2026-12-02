@@ -417,6 +417,7 @@ bool ambiHTTPUpdate::runUpdate(Stream& in, uint32_t size, String md5, int comman
         if(!Update.setMD5(md5.c_str())) {
             _lastError = HTTP_UE_SERVER_FAULTY_MD5;
             log_e(PSTR("Update.setMD5 failed! (%s)\n"), md5.c_str());
+            Update.abort();   /* or Update stays "running" and every later update fails */
             return false;
         }
     }

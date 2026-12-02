@@ -119,7 +119,7 @@ bool Syslog::vlogf(uint16_t pri, const char *fmt, va_list args) {
   header = new char[SYSLOG_MIN_HEADER]; 
 
   // Print header %d:%d\t%s\t%s"), xPortGetCoreID(), millis(), pcTaskGetTaskName(nullptr), message);
-  size_t stHeadLen = snprintf_P(header, SYSLOG_MIN_HEADER, PSTR("<%d>%s%s %s%s Core:%d Time:%d ms Task:%s "), 
+  int iHeadLen = snprintf_P(header, SYSLOG_MIN_HEADER, PSTR("<%d>%s%s %s%s Core:%d Time:%d ms Task:%s "),
                                   pri,
                                   (this->_protocol == SYSLOG_PROTO_IETF ? "1 - " : ""),
                                   this->_deviceHostname,
@@ -130,19 +130,30 @@ bool Syslog::vlogf(uint16_t pri, const char *fmt, va_list args) {
                                   pcTaskGetTaskName(nullptr)
                                 ); 
 
+  /* snprintf returns the untruncated length: clamp it to what is in header */
+  size_t stHeadLen = (iHeadLen < 0 ? 0 : ((size_t)iHeadLen >= SYSLOG_MIN_HEADER ? SYSLOG_MIN_HEADER - 1 : (size_t)iHeadLen));
+
   memcpy (message, header, stHeadLen);
-  messageLen = vsnprintf(message+stHeadLen, initialLen - stHeadLen, fmt, args);
-  if ((messageLen+stHeadLen) > initialLen) {
-    // Create new buffer
+  va_list argsCopy;
+  va_copy(argsCopy, args);   /* args is used twice */
+  int iMsgLen = vsnprintf(message+stHeadLen, initialLen - stHeadLen, fmt, argsCopy);
+  va_end(argsCopy);
+  if (iMsgLen < 0) {
+    message[stHeadLen] = '\0';
+    iMsgLen = 0;
+  }
+  messageLen = (size_t)iMsgLen;
+  if ((messageLen+stHeadLen) >= initialLen) {
+    // Create new buffer, limited to SYSLOG_MAX_MESSAGE
     delete[] message;
-    messageLen = (messageLen < SYSLOG_MAX_MESSAGE ? (messageLen + 1) : SYSLOG_MAX_MESSAGE); // Limit to SYSLOG_MAX_MESSAGE
-    message = new char[messageLen + stHeadLen];
+    size_t stTotal = stHeadLen + messageLen + 1;
+    if (stTotal > SYSLOG_MAX_MESSAGE)
+      stTotal = SYSLOG_MAX_MESSAGE;
+    message = new char[stTotal];
 
     memcpy (message, header, stHeadLen);
-    vsnprintf(message+stHeadLen, messageLen - stHeadLen, fmt, args);
-    // Set NULL Byte to last CHAR in the str
-//    if (messageLen + stHeadLen == SYSLOG_MAX_MESSAGE) 
-    *(message+messageLen+stHeadLen-1) = '\0'; 
+    vsnprintf(message+stHeadLen, stTotal - stHeadLen, fmt, args);
+    messageLen = stTotal - 1 - stHeadLen;   /* what was written, without the terminating zero */
   }
 // Serial.printf(PSTR("Syslog: %d/%d/%d: %s "), initialLen, stHeadLen, messageLen, message);
 
@@ -230,8 +241,15 @@ bool Syslog::_sendLog(uint16_t pri, const char *message, size_t len) {
                               message); 
 // Serial.printf(PSTR("Syslog: %d: %s "), stLen, pszSyslogMessage);
   
-  // Send message to UDP Server 
+  /* snprintf returns the untruncated length: never send more than the buffer holds */
+  if ((int)stLen < 0)
+    stLen = 0;
+  else if (stLen > len + 127)
+    stLen = len + 127;
+
+  // Send message to UDP Server
   result = m_pAsyncUdp->writeTo((const uint8_t*) pszSyslogMessage, stLen, this->_ip, this->_port);
+
 
   delete[] pszSyslogMessage;
 

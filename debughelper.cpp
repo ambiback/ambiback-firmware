@@ -160,7 +160,11 @@ int DebugHelper::dbgprintf_esp(const char* fmt, va_list args) {
   va_copy(argsMeasure, args);
   len = vsnprintf(message, (bHeapAllocated ? initialLen + 1 : sizeof(message_stack)), fmt, argsMeasure);
   va_end(argsMeasure);
-  if (len > (bHeapAllocated ? initialLen : sizeof(message_stack) - 1)) {
+  if ((int)len < 0) {   /* encoding error: size_t would wrap */
+    if (bHeapAllocated) delete[] message;
+    return 1;
+  }
+  if (len >(bHeapAllocated ? initialLen : sizeof(message_stack) - 1)) {
     if (bHeapAllocated) delete[] message;
     message = new (std::nothrow) char[len + 1];
     if (!message) return 1;
@@ -205,7 +209,11 @@ void DebugHelper::printfserial(const char* fmt, va_list args) {
     va_copy(argsMeasure, args);
     len = vsnprintf_P(message, (bHeapAllocated ? initialLen + 1 : sizeof(message_stack)), fmt, argsMeasure);
     va_end(argsMeasure);
-    if (len > (bHeapAllocated ? initialLen : sizeof(message_stack) - 1)) {
+    if ((int)len < 0) {   /* encoding error: size_t would wrap */
+      if (bHeapAllocated) delete[] message;
+      return;
+    }
+    if (len >(bHeapAllocated ? initialLen : sizeof(message_stack) - 1)) {
       if (bHeapAllocated) delete[] message;
       message = new (std::nothrow) char[len + 1];
       if (!message) return;

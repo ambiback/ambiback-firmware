@@ -95,7 +95,7 @@ static volatile int s_snapState = SNAP_IDLE;
 
 static bool snapRequest(bool bResize) {
   if (handleTaskStream == NULL) {
-    xTaskCreatePinnedToCore(&TaskStreamCode, "TaskStream", 4096, NULL, DEFAULT_TASK_PRIORITY, &handleTaskStream, ARDUINO_RUNNING_CORE);
+    xTaskCreatePinnedToCore(&TaskStreamCode, "TaskStream", 6144 /* resize path: SetCamResolution + debug/syslog output */, NULL, DEFAULT_TASK_PRIORITY, &handleTaskStream, ARDUINO_RUNNING_CORE);
     if (handleTaskStream == NULL) return false;
   }
   if (s_snapState == SNAP_IDLE) {

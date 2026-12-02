@@ -869,7 +869,7 @@ void global::InitSyslogClient() {
 void global::SetWifiSSID(char* pszNew, bool bEpprom) {
   size_t strLen = 0;
   if (pszNew != NULL) {
-    strLen = strlen(pszNew);
+    strLen = strnlen(pszNew, WLAN_SSID_MAX - 1);   /* values from NVS, WPS or a relay answer can be longer */
     memcpy(global::m_wifi_ssid, pszNew, strLen);
     global::m_wifi_ssid[strLen] = '\0';
   } else {
@@ -884,7 +884,7 @@ void global::SetWifiSSID(char* pszNew, bool bEpprom) {
 void global::SetWifiPassword(char* pszNew, bool bEpprom) {
   size_t strLen = 0;
   if (pszNew != NULL) {
-    strLen = strlen(pszNew);
+    strLen = strnlen(pszNew, WLAN_KEY_MAX - 1);   /* values from NVS, WPS or a relay answer can be longer */
     memcpy(global::m_wifi_password, pszNew, strLen);
     global::m_wifi_password[strLen] = '\0';
   } else {
