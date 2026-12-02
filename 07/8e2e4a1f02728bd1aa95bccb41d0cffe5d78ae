@@ -1,0 +1,19 @@
+huehelper.cpp
+  s_0c0cd484405d04::t_e28a66d7ef0621 750-775,779-782
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "078e2e4a1f02728bd1aa95bccb41d0cffe5d78ae",
+  "prompts": {},
+  "sessions": {
+    "s_0c0cd484405d04": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c160a28c-2d92-4a93-bb4b-c8b77ec34495",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Andre Lorbach <1675286+alorbach@users.noreply.github.com>"
+    }
+  }
+}
