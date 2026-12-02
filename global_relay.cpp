@@ -168,7 +168,7 @@ void global::SetAmbibackRelayPass(char* pszNew, bool bEpprom) {
     // Just Terminate string 
     global::m_ambiback_relay_password[0] = '\0';
   }
-  _DBGPRINTF(PSTR("global:SetAmbibackRelayPass=%s/%s(%d)\n"), (pszNew != NULL ? pszNew : "NULL"), global::m_ambiback_relay_password, strLen);
+  _DBGPRINTF(PSTR("global:SetAmbibackRelayPass=%s (%d chars)\n"), (pszNew != NULL ? "set" : "NULL"), (int) strLen);
 
   // Store into EEPROM
   if (bEpprom)

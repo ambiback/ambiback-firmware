@@ -85,9 +85,9 @@ void global::StartWifiAP(void) {
     WiFi.softAP(global::GetDeviceAPssid(), global::GetDeviceAPpass(), iChannel);
   }
   IPAddress myIP = WiFi.softAPIP();
-  _DBGPRINTF(PSTR("global:StartWifiAP: local WIFI SSID %s with password %s started on WIFI Channel %d, IP is %s\n"),
+  _DBGPRINTF(PSTR("global:StartWifiAP: local WIFI SSID %s with password (%d chars) started on WIFI Channel %d, IP is %s\n"),
     global::GetDeviceAPssid(),
-    (global::IsWifiProvisioningActive() ? szApPassword : global::GetDeviceAPpass()),
+    (int) strlen(global::IsWifiProvisioningActive() ? szApPassword : global::GetDeviceAPpass()),
     iChannel,
     myIP.toString().c_str()
   );
@@ -489,9 +489,9 @@ void global::HandleWifiWPS(void* pVoidEsp32wps_config) {
     
     /* Check for result **/
     if(wpsSuccess && WiFi.SSID().length() > 0 && WiFi.psk().length() > 0 ) {
-      _DBGPRINTF(PSTR("global:HandleWifiWPS: WPS Successfully connected to '%s', Key '%s', IP Address is: %s\n"), 
+      _DBGPRINTF(PSTR("global:HandleWifiWPS: WPS Successfully connected to '%s', Key (%d chars), IP Address is: %s\n"), 
         WiFi.SSID().c_str(),
-        WiFi.psk().c_str(),
+        (int) WiFi.psk().length(),
         WiFi.localIP().toString().c_str());
 
       // Save Settings to EEPROM no done in GLOBAL!
@@ -620,7 +620,7 @@ void global::HandleWifiCheck() {
 #endif
 
             /* Try WIFI Connect */
-            _DBGPRINTF(PSTR("global:HandleWifiCheck: try WIFI connecting to %s/%s...\n"), global::GetWifiSSID(), global::GetWifiPassword());
+            _DBGPRINTF(PSTR("global:HandleWifiCheck: try WIFI connecting to %s (key %d chars)...\n"), global::GetWifiSSID(), (int) strlen(global::GetWifiPassword()));
             WiFi.begin(global::GetWifiSSID(), global::GetWifiPassword());
 
             global::SetWifiTryConnect(true);
@@ -643,7 +643,7 @@ void global::HandleWifiCheck() {
            
           // Check for timeout
           if ( (millis() - global::g_timeWIFITryConnect) > DEFAULT_WIFI_CONNECT_TIMEOUT) {
-            _DBGPRINTF(PSTR("global:HandleWifiCheck: WIFI timeout connecting to %s/%s, retry ...\n"), global::GetWifiSSID(), global::GetWifiPassword());
+            _DBGPRINTF(PSTR("global:HandleWifiCheck: WIFI timeout connecting to %s (key %d chars), retry ...\n"), global::GetWifiSSID(), (int) strlen(global::GetWifiPassword()));
             global::SetWifiTryConnect(false);
             global::SetWifiTryReConnect(false);
           }
@@ -692,7 +692,7 @@ bool global::ConnectWifiConfigured(char* szSSID, char* szKEY, bool bAsync) {
   bool wifiSuccess = false;
   
   if (bAsync) {
-    _DBGPRINTF(PSTR("global:ConnectWifiConfigured: ASYNC WiFi.begin to %s/%s ...\n"), szSSID, szKEY);
+    _DBGPRINTF(PSTR("global:ConnectWifiConfigured: ASYNC WiFi.begin to %s (key %d chars) ...\n"), szSSID, (int) (szKEY != NULL ? strlen(szKEY) : 0));
     WiFi.begin(szSSID, szKEY);
     _delay(1000);
   } else {
@@ -774,7 +774,7 @@ bool global::WIFIConnect(char* pszNewSSID, char* pszNewKEY) {
   // Disable WIFI Checking
   global::SetWifiConnectCheck(false);
   
-  _DBGPRINTF(PSTR("global:WIFIConnect: Connect to network %s/%s \n"), pszNewSSID, pszNewKEY );
+  _DBGPRINTF(PSTR("global:WIFIConnect: Connect to network %s (key %d chars) \n"), pszNewSSID, (int) (pszNewKEY != NULL ? strlen(pszNewKEY) : 0) );
 
   // Set Mode if needed
   global::HandleWifiMode();
@@ -792,7 +792,7 @@ bool global::WIFIConnect(char* pszNewSSID, char* pszNewKEY) {
     } else if ( ( WiFi.status() == WL_IDLE_STATUS || 
                   WiFi.status() == WL_DISCONNECTED )
                 && (timeWifiRetry+(DEFAULT_WIFI_CONNECT_TIMEOUT/2)) < millis()) {
-      _DBGPRINTF(PSTR("global:WIFIConnect: Trigger WIFI Begin to network %s/%s \n"), pszNewSSID, pszNewKEY );
+      _DBGPRINTF(PSTR("global:WIFIConnect: Trigger WIFI Begin to network %s (key %d chars) \n"), pszNewSSID, (int) (pszNewKEY != NULL ? strlen(pszNewKEY) : 0) );
       WiFi.begin(pszNewSSID, pszNewKEY);
       timeWifiRetry = millis();
     } else {
@@ -890,7 +890,7 @@ void global::SetWifiPassword(char* pszNew, bool bEpprom) {
   } else {
     global::m_wifi_password[strLen] = '\0';
   }
-  _DBGPRINTF(PSTR("global:SetWifiPassword=%s/%s(%d)\n"), (pszNew != NULL ? pszNew : "NULL"), global::m_wifi_password, strLen);
+  _DBGPRINTF(PSTR("global:SetWifiPassword=%s (%d chars)\n"), (pszNew != NULL ? "set" : "NULL"), (int) strLen);
 
   // Store into EEPROM
   if (bEpprom)
@@ -930,7 +930,7 @@ void global::SetDeviceAPpass(char* pszNew, bool bEpprom) {
     global::m_wifi_ap_password[0] = '\0'; // Devices without AP have no generated password
 # endif
   }
-  _DBGPRINTF(PSTR("global:SetDeviceAPpass=%s/%s(%d)\n"), pszNew, global::m_wifi_ap_password, strLen);
+  _DBGPRINTF(PSTR("global:SetDeviceAPpass: given %d chars, active %d chars\n"), (int) strLen, (int) strlen(global::m_wifi_ap_password));
 
   // Store into EEPROM
   if (bEpprom)
