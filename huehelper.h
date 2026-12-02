@@ -28,9 +28,6 @@
 #define HUE_LED_LEFT_SECTORS 3
 #define HUE_LED_RIGHT_SECTORS 3
 
-#define HUE_DTLS_HEADER_LENGTH 16
-#define HUE_DTLS_MAX_PACKET_LENGTH 106  // 16 Bytes header + 10 x 9Bytes per LIGHT
-
 #define MAX_HUE_HTTP_RETRY 5            // Max HTTP retries
 #define MAX_HUE_HTTP_RETRY_WAIT 1000    // ms how long to wait
 
@@ -41,6 +38,9 @@
 #define HUE_GROUP_NAME_MAX 32           // Hue bridge stores at most 32 characters of a group name
 #define MAX_HUE_OWN_GROUPS 20           // Hue bridge supports at most 20 entertainment areas
 #define HUE_GROUP_RETRY_FULL_MS 60000   // Wait before retrying when the bridge refused to create a group
+#define HUE_STREAM_CHECK_FIRST_MS 5000  // Check that the bridge streams: after the handshake ...
+#define HUE_STREAM_CHECK_MS 60000       // ... and then regularly
+#define HUE_NO_LIGHT_RETRY_MS 5000      // Wait before checking again when no light is selected
 #define HUE_GROUP_EEPROM_KEY "HueGroupID"
 
 // Bridge/config buffer sizes (match global.h when ENABLE_HUE)
@@ -113,6 +113,7 @@ public:
     void* getLedsHuePtr();
     byte getLedsMax();
 
+    void HueLoadLightConfig(int iDeviceID);
     RgbColor HueLightCalcColor(int iDeviceID); 
     String HueWebCommand(char* pszHueUpdateUrl, char* pszHuePutData, size_t stPutLen, int httpMethod); 
     void HueLightOn(int iDeviceID); 
@@ -120,6 +121,7 @@ public:
     void HueLightSetColor(int iDeviceID); 
     bool HueStartDtls(); 
     void HueStopDtls(); 
+    int HueCheckStream();
     const char* GetHueLastError() const { return (m_pszHueLastError != NULL ? m_pszHueLastError : ""); }
     void HueInitHueLightStatesDtls(); 
 
@@ -207,6 +209,7 @@ private:
     int HueCheckGroup(int iGroupID, const char* pszName, const char* pszLegacyName, bool* pbLegacy);
     int HueFindOwnGroup(const char* pszName, const char* pszLegacyName, bool* pbLegacy);
     void HueSaveGroupID(int iGroupID);
+    void HueLogBridgeInfo();
     
     
 };
