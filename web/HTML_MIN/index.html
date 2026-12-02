@@ -28,7 +28,7 @@
   </style>
 </head>
 <body>
-  <header><h1>%DN%</h1><a id="full" class="btn" href="https://ambiback.github.io/ambiback-ui/?device=%IP%" target="_blank" rel="noopener">Open full UI</a></header>
+  <header><h1>%DN%</h1><a id="full" class="btn" href="/ui" target="_blank">Open full UI</a></header>
   <div id="msg" role="status">Loading...</div>
   <p id="modes"></p>
   <label>Brightness <input type="range" name="brightness" min="0" max="255"></label>
@@ -152,7 +152,6 @@
       l.append(r[1] + " ", e);
       document.querySelector("[data-rows=" + r[0] + "]").append(l);
     });
-    $("full").href = $("full").href.split("?")[0] + "?device=" + location.hostname;
 
     function load() {
       return json("/getparamatersasjson").then(function (p) {
