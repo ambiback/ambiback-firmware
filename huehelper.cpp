@@ -747,9 +747,39 @@ void HueHelper::HueLightSetColor(int iDeviceID) {
 // --- Entertainment group helpers
 // Hue truncates group names to HUE_GROUP_NAME_MAX characters, so compare only that many.
 // Older firmware named the group "AmbiBack Group <DeviceID>", current firmware "AmbiBack <DeviceID>".
+// Much older firmware built the ID from a RAM address plus the chip ID, e.g. "AmbiBack 0X3FFC31184560A124"
+// for chip ID 4560A124, so the name changed with every start. Those leftovers of THIS chip count as old names.
+static bool hueIsStaleOwnGroupName(const char* pszGroupName) {
+  const char* pszDeviceID = global::GetDeviceID();         // "0XFF00" + 8 hex digits of the chip ID
+  if (strlen(pszDeviceID) != 14 || strncmp(pszDeviceID, "0XFF00", 6) != 0)
+    return false;
+  const char* pszChip = pszDeviceID + 6;
+  const char* pszRest = NULL;
+  if (strncmp(pszGroupName, "AmbiBack Group ", 15) == 0)
+    pszRest = pszGroupName + 15;
+  else if (strncmp(pszGroupName, "AmbiBack ", 9) == 0)
+    pszRest = pszGroupName + 9;
+  else
+    return false;
+  // "0X" + 8 hex digits (RAM address, never "FF00......") + chip ID; the bridge may have cut the last characters
+  if (strncmp(pszRest, "0X", 2) != 0 || strncmp(pszRest, "0XFF00", 6) == 0)
+    return false;
+  for (int i = 2; i < 10; i++) {
+    if (!isxdigit((unsigned char) pszRest[i]))
+      return false;
+  }
+  size_t stChip = strlen(pszRest + 10);
+  if (stChip < 6 || stChip > 8)                             // at most 2 characters cut, at least 6 of 8 left
+    return false;
+  return strncmp(pszRest + 10, pszChip, stChip) == 0;
+}
 static bool hueIsOwnGroupName(const char* pszGroupName, const char* pszName, const char* pszLegacyName, bool* pbLegacy) {
   if (pszGroupName == NULL) 
     return false;
+  if (hueIsStaleOwnGroupName(pszGroupName)) {
+    if (pbLegacy != NULL) *pbLegacy = true;
+    return true;
+  }
   if (strncmp(pszGroupName, pszName, HUE_GROUP_NAME_MAX) == 0) {
     if (pbLegacy != NULL) *pbLegacy = false;
     return true;
