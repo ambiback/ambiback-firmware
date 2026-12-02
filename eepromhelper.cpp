@@ -7,6 +7,16 @@
 
 Preferences g_Preferences;
 
+// Settings whose value must never appear in a debug log (users send these logs for support)
+static bool isSecretSettingId(const char* pszSettingID) {
+  static const char* const secretIds[] = { "WifiKEY", "APKEY", "AmbiBackSeKEY", "ClaimKey", "HueBridgeKey", "HueBridgeUser" };
+  if (pszSettingID == NULL) return false;
+  for (size_t i = 0; i < sizeof(secretIds) / sizeof(secretIds[0]); i++) {
+    if (strcmp(pszSettingID, secretIds[i]) == 0) return true;
+  }
+  return false;
+}
+
 EEPROMHelper::EEPROMHelper(){
   m_iEepromSize = LAST_CONFIG;
   m_lLastUpdate = 0;
@@ -33,7 +43,7 @@ void EEPROMHelper::LoadSettings() {
 
   /* Read WLAN KEY */
   strTmp = g_Preferences.getString("WifiKEY", "");
-  _DBGPRINTF_VERBOSE(PSTR("EEPROMHelper: LoadSettings Set WLAN KEY=%s\n"), strTmp.c_str());
+  _DBGPRINTF_VERBOSE(PSTR("EEPROMHelper: LoadSettings Set WLAN KEY (%d chars)\n"), (int) strTmp.length());
   global::SetWifiPassword((char*) strTmp.c_str(), false);
 
   /* Read AmbiBackUseAP */
@@ -48,7 +58,7 @@ void EEPROMHelper::LoadSettings() {
 
   /* Read AP WLAN KEY */
   strTmp = g_Preferences.getString("APKEY", "");
-  _DBGPRINTF_VERBOSE(PSTR("EEPROMHelper: LoadSettings Set AP WLAN KEY=%s\n"), strTmp.c_str());
+  _DBGPRINTF_VERBOSE(PSTR("EEPROMHelper: LoadSettings Set AP WLAN KEY (%d chars)\n"), (int) strTmp.length());
   global::SetDeviceAPpass((char*) strTmp.c_str(), false);
 
 #if defined(ENABLE_WIFI_AP)
@@ -647,7 +657,7 @@ void EEPROMHelper::LoadSettings() {
 
   /* Read AmbiBackSeKEY */
   strTmp = g_Preferences.getString("AmbiBackSeKEY", "");
-  _DBGPRINTF_VERBOSE(PSTR("EEPROMHelper: LoadSettings Set AmbiBackSeKEY=%s\n"), strTmp.c_str());
+  _DBGPRINTF_VERBOSE(PSTR("EEPROMHelper: LoadSettings Set AmbiBackSeKEY (%d chars)\n"), (int) strTmp.length());
   global::SetAmbibackRelayPass((char*) strTmp.c_str(), false);
 # endif
 }
@@ -702,7 +712,7 @@ void EEPROMHelper::SetSettingString(int startaddress, char* psz, size_t  stLengt
   this->SetLastUpdate(); 
 
   // Debug output
-  _DBGPRINTF_VERBOSE(PSTR("EEPROMHelper:SetSettingString=%s(%d/%d)\n"), psz, stLength, stMaxLength);
+  _DBGPRINTF_VERBOSE(PSTR("EEPROMHelper:SetSettingString=%s(%d/%d)\n"), (startaddress == WLAN_KEY_START ? "<secret>" : psz), stLength, stMaxLength);
 }
 
 void EEPROMHelper::SetSettingFloat(const char* pszSettingID, float value) {
@@ -800,11 +810,11 @@ void EEPROMHelper::SetSettingString(const char* pszSettingID, char* psz, size_t 
     this->SetLastUpdate(); 
   
     // Debug output
-    _DBGPRINTF_VERBOSE(PSTR("EEPROMHelper:SetSettingString SettingID=%s Value=%s (%d/%d)\n"), pszSettingID, psz, stLength, stMaxLength);
+    _DBGPRINTF_VERBOSE(PSTR("EEPROMHelper:SetSettingString SettingID=%s Value=%s (%d/%d)\n"), pszSettingID, (isSecretSettingId(pszSettingID) ? "<secret>" : psz), stLength, stMaxLength);
   } else {
     // Error output
     global::errprintf_P(PSTR("EEPROMHelper:SetSettingString FAILED for SettingID=%s Value=%s (%d/%d)\n"), 
-      pszSettingID, psz, stLength, stMaxLength);
+      pszSettingID, (isSecretSettingId(pszSettingID) ? "<secret>" : psz), stLength, stMaxLength);
   }
 }
 

@@ -1021,9 +1021,9 @@ void handleWiFiEvents(WiFiEvent_t event, system_event_info_t info) {
         // Use this function to restore own WIFI
         global::ConnectWifiConfigured(global::GetWifiSSID(), global::GetWifiPassword(), true); 
       } else {
-        _DBGPRINTF(PSTR(PSTR_WIFI_EV "WPS OK but empty SSID %s PSK %s\n"), 
+        _DBGPRINTF(PSTR(PSTR_WIFI_EV "WPS OK but empty SSID %s PSK %d chars\n"), 
           (pszWifiSSID == NULL ? "NULL" : pszWifiSSID), 
-          (pszWifiPSK == NULL ? "NULL" : pszWifiPSK));
+          (int) (pszWifiPSK == NULL ? 0 : strlen(pszWifiPSK)));
       }
 # else
       if(WiFi.SSID().length() > 0 && WiFi.psk().length() > 0 ) {

@@ -470,7 +470,7 @@ void SerialHelper::commandResetWifi() {
 
 void SerialHelper::commandSetWifi(char* pszSSID, char* pszKEY) {
   // Output DEBUG
-  _DBGPRINTF(PSTR("SerialHelper:commandSetWifi: SERIAL_MODE_SETWIFI found WifiSSID '%s' with Key '%s' \n"), pszSSID, pszKEY);
+  _DBGPRINTF(PSTR("SerialHelper:commandSetWifi: SERIAL_MODE_SETWIFI found WifiSSID '%s' with Key (%d chars) \n"), pszSSID, (int) (pszKEY != NULL ? strlen(pszKEY) : 0));
   if (strlen(pszSSID) > 0 && strlen(pszKEY) ) {
     // Try to connect to NEW WIFI
     if (global::ConnectWifiConfigured(pszSSID, pszKEY, false)) {
@@ -486,7 +486,7 @@ void SerialHelper::commandSetWifi(char* pszSSID, char* pszKEY) {
       global::RebootController();
       _delay(1000);
     } else {
-      global::errprintf_P(PSTR("SerialHelper:commandSetWifi: SERIAL_MODE_SETWIFI failed to connect to WifiSSID '%s' with Key '%s' \n"), pszSSID, pszKEY);
+      global::errprintf_P(PSTR("SerialHelper:commandSetWifi: SERIAL_MODE_SETWIFI failed to connect to WifiSSID '%s' with Key (%d chars) \n"), pszSSID, (int) (pszKEY != NULL ? strlen(pszKEY) : 0));
     }
   }
 }
