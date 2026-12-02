@@ -61,6 +61,8 @@ static HueDtls* m_pSecureClient;
 static int m_nHueCT = 153; // 153 (6500K) to 500 (2000K)
 static int m_nFrameLength = 150;
 static int m_nHueConnectFails = 0;       // Failed handshakes in a row
+static int m_nHuePrepareFails = 0;       // Refused or failed stream activations in a row
+static unsigned long m_tHuePrepareNext = 0;  // millis() of the next activation attempt
 static bool m_bHueFirstPacketPending = false;
 static unsigned long m_tHueStreamCheck = 0;  // millis() of the next check whether the bridge still streams
 static bool m_bHueBridgeLogged = false;
@@ -168,6 +170,7 @@ void HueHelper::SetBridgeUser(char* pszNew, bool bEpprom) {
   memcpy(m_huebridgeuser, pszNew, strLen);
   m_huebridgeuser[strLen] = '\0';
   _DBGPRINTF(PSTR("HueHelper:SetBridgeUser set\n"));
+  m_nHuePrepareFails = 0;  // new pairing: try again at once
   if (bEpprom && global::m_pEepromHelper)
     global::m_pEepromHelper->SetSettingString("HueBridgeUser", m_huebridgeuser, HUE_BRIDGE_USER_MAX);
 }
@@ -1174,7 +1177,10 @@ bool HueHelper::HueStartDtls() {
     if (bActivated) {
       global::errprintf_P(PSTR("HueHelper: Activation of entertainment group %d accepted, %d light(s)\n"), m_iHueEntertainmentGroupID, iLightsCounter);
     } else {
-      m_pszHueLastError = "Hue bridge refused to start Entertainment streaming.";
+      // Error 1 (unauthorized user) here while other requests work: the user was paired without a client key
+      m_pszHueLastError = (iErrType == 1 ?
+        "Hue bridge does not allow Entertainment for this pairing. Pair the bridge again." :
+        "Hue bridge refused to start Entertainment streaming.");
       global::errprintf_P(PSTR("HueHelper: Activation of entertainment group %d REFUSED (error %d: %s)\n"), m_iHueEntertainmentGroupID, iErrType, pszErrDesc);
     }
     if (json != NULL)
@@ -1514,6 +1520,7 @@ void TaskHueLoop(void * pvParameters) {
         m_nHueTimeDebug2 = 0;
         m_nHueTimeFinish = 0;
         long nExtraSleep = 0;
+        m_nHuePrepareFails = 0;  // fresh start of the loop: first attempt at once
 
         // Helper variables for DTLS Packet
         byte bufPacket[HUE_STREAM_MAX_LENGTH]; 
@@ -1531,20 +1538,30 @@ void TaskHueLoop(void * pvParameters) {
             if (pHueHelper->GetHueUseDtls()) {
               /* tell Hue Bridge that we are going to do DTLS */
               if (!pHueHelper->GetHueDtlsPrepared()) {
+                // Wait before the next attempt after a refused activation, but keep the loop responsive
+                if (m_nHuePrepareFails > 0 && (long)(millis() - m_tHuePrepareNext) < 0) {
+                  _taskDelay(200);
+                  continue;
+                }
                 // Disable fucking Watchdog!
                 global::DisableSysCoreWatchDog();
 
                 // Start prepared DTLS Streaming
                 if (!pHueHelper->HueStartDtls()){
-                  // Abort LOOP if DTLS not prepared
-                  global::errprintf_P(PSTR("HueHelper: TaskHueLoop: DTLS Prepare failed, try again next LOOP ...\n"));
-                  _taskDelay(1000);
+                  // Abort LOOP if DTLS not prepared, back off 1, 2, 4, 8, 16, 30 s
+                  if (m_nHuePrepareFails < 6)
+                    m_nHuePrepareFails++;
+                  unsigned long nWaitMs = (m_nHuePrepareFails >= 6 ? 30000UL : (1000UL << (m_nHuePrepareFails - 1)));
+                  m_tHuePrepareNext = millis() + nWaitMs;
+                  global::errprintf_P(PSTR("HueHelper: TaskHueLoop: DTLS Prepare failed (%d in a row), next try in %lu s\n"), m_nHuePrepareFails, nWaitMs / 1000);
+                  _taskDelay(200);
                   // Enable fucking Watchdog!
                   global::EnableSysCoreWatchDog(); 
                   continue;  
                 }
                 // Enable fucking Watchdog!
                 global::EnableSysCoreWatchDog(); 
+                m_nHuePrepareFails = 0;
                 _DBGPRINTF(PSTR("HueHelper: TaskHueLoop: DTLS Prepare DONE ...\n"));
 # if defined(ESP32_DEBUG_FREEMEM)
                 global::printEspMemUsage("HueHelper", "TaskHueLoop"); 
