@@ -118,8 +118,8 @@ CamProcessor::CamProcessor() {
   /* Fixed size and never freed: other tasks may use them at any time */
   m_iBlackDetectedSize = (CAM_MAX_CALC_LEDS_ALL / 8) * (BLACKDETECT_MAX + 1);
   m_pBlackDetected = (int*)calloc(1, m_iBlackDetectedSize);
-  m_pLedSmoothFrames = _malloc_psram(MAX_LEDS * sizeof(struct CRGB) * (CAM_SMOOTH_FRAMES_MAX + 1));
-  if (m_pLedSmoothFrames) memset(m_pLedSmoothFrames, 0, MAX_LEDS * sizeof(struct CRGB) * (CAM_SMOOTH_FRAMES_MAX + 1));
+  /* Allocated when smoothing is switched on, see SetCamSmoothEnable */
+  m_pLedSmoothFrames = NULL;
   m_frameWidth = 0;
   m_frameHeight = 0;
   m_realframeWidth = 0;
@@ -307,11 +307,21 @@ void CamProcessor::SetCamSmooth(byte bNew, bool bEpprom) {
 }
 
 void CamProcessor::SetCamSmoothEnable(byte bNew, bool bEpprom) {
+  const size_t stSize = MAX_LEDS * sizeof(struct CRGB) * (CAM_SMOOTH_FRAMES_MAX + 1);
+  if (bNew > 0) {
+    if (m_pLedSmoothFrames == NULL) {
+      /* Allocated once and never freed: the LED task uses it at any time.
+         Without PSRAM this is internal memory, so only when smoothing is used. */
+      void* pNew = _malloc_psram(stSize);
+      if (pNew) memset(pNew, 0, stSize);
+      m_pLedSmoothFrames = pNew;
+    } else {
+      memset(m_pLedSmoothFrames, 0, stSize);
+    }
+  }
   m_bCamSmoothEnable = bNew;
   if (bEpprom)
     global::m_pEepromHelper->SetSettingByte("CamSmoothEnable", bNew);
-  if (m_bCamSmoothEnable > 0 && m_pLedSmoothFrames)
-    memset(m_pLedSmoothFrames, 0, MAX_LEDS * sizeof(struct CRGB) * (CAM_SMOOTH_FRAMES_MAX + 1));
 }
 
 void CamProcessor::SetCamSmoothMaxFrames(byte bNew, bool bEpprom) {

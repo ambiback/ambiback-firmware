@@ -208,10 +208,9 @@ void camDetectRun(void) {
     TVRESULT res = TVD_NO_LIGHT;
     for (int i = 0; i < CAMDETECT_ATTEMPTS && pError == NULL; i++) {
       s_message = (i == 0 ? "Measuring (1/3), takes about 20 seconds" : (i == 1 ? "Measuring (2/3) with longer exposure" : "Measuring (3/3) with shorter exposure"));
-      if (i > 0) {
-        Camera.changeAecValue(exposure[i]);
-        _taskDelay(300);
-      }
+      /* Also the first attempt: with sensor auto exposure the manual register holds an old value */
+      Camera.changeAecValue(exposure[i]);
+      _taskDelay(300);
       res = detectAttempt(acc, w, h, scale, pct, &missing, &pError);
       if (pError == NULL && res == TVD_OK) { ok = true; break; }
     }
