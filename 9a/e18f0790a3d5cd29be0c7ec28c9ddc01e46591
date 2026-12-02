@@ -1,0 +1,23 @@
+ambiwebserver.cpp
+  s_a9bbe27062055f::t_e29a053767a5ab 398-399
+  s_a9bbe27062055f::t_cc97efba05266f 12-14
+  s_a9bbe27062055f::t_e6699533872e0d 15
+web/HTML_MIN/index.html
+  s_a9bbe27062055f::t_e29a053767a5ab 31
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9ae18f0790a3d5cd29be0c7ec28c9ddc01e46591",
+  "prompts": {},
+  "sessions": {
+    "s_a9bbe27062055f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0e77f47a-e683-4338-a007-f59526d3905f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Andre Lorbach <1675286+alorbach@users.noreply.github.com>"
+    }
+  }
+}
