@@ -14,6 +14,7 @@ static char s_httpDiscoverName[HTTP_DISCOVER_MAX][HTTP_DISCOVER_STR];
 static char s_httpDiscoverId[HTTP_DISCOVER_MAX][HTTP_DISCOVER_STR];
 static char s_httpDiscoverMac[HTTP_DISCOVER_MAX][HTTP_DISCOVER_STR];
 static char s_httpDiscoverIp[HTTP_DISCOVER_MAX][HTTP_DISCOVER_STR];
+static char s_httpDiscoverType[HTTP_DISCOVER_MAX][HTTP_DISCOVER_STR];
 
 void handleUdpPacket(AsyncUDPPacket packet);
 
@@ -286,12 +287,13 @@ void handleUdpPacket(AsyncUDPPacket packet) {
         cJSON *json_id = cJSON_GetObjectItemCaseSensitive(json, "DeviceID");
         cJSON *json_mac = cJSON_GetObjectItemCaseSensitive(json, "DeviceMAC");
         cJSON *json_ip = cJSON_GetObjectItemCaseSensitive(json, "DeviceIP");
+        cJSON *json_type = cJSON_GetObjectItemCaseSensitive(json, "DeviceType");   /* AMBIBACK_NAME of the device */
 
         _DBGPRINTF(PSTR("UdpServer: Discovered AmbiBack Device '%s' with id '%s', mac '%s', IP '%s'\n"), 
           (json_name != NULL && json_name->valuestring != NULL ? json_name->valuestring : "NULL"),
           (json_id != NULL && json_id->valuestring != NULL ? json_id->valuestring : "NULL"),
           (json_mac != NULL && json_mac->valuestring != NULL ? json_mac->valuestring : "NULL"),
-          (json_name != NULL && json_ip->valuestring != NULL ? json_ip->valuestring : "NULL") );
+          (json_ip != NULL && json_ip->valuestring != NULL ? json_ip->valuestring : "NULL") );
 
         if (  json_name != NULL && json_name->valuestring != NULL && 
               json_id != NULL && json_id->valuestring != NULL && 
@@ -313,6 +315,7 @@ void handleUdpPacket(AsyncUDPPacket packet) {
               snprintf(s_httpDiscoverId[idx], HTTP_DISCOVER_STR, "%s", json_id->valuestring);
               snprintf(s_httpDiscoverMac[idx], HTTP_DISCOVER_STR, "%s", json_mac->valuestring);
               snprintf(s_httpDiscoverIp[idx], HTTP_DISCOVER_STR, "%s", json_ip->valuestring);
+              snprintf(s_httpDiscoverType[idx], HTTP_DISCOVER_STR, "%s", (cJSON_IsString(json_type) && json_type->valuestring != NULL ? json_type->valuestring : ""));
               s_httpDiscoverCount++;
             }
           }
@@ -439,13 +442,18 @@ size_t UdpServer::RunHttpDiscover(char* pszOut, size_t stMax) {
 
   s_httpDiscoverActive = false;
 
-  size_t pos = 0;
-  pos += snprintf_P(pszOut + pos, stMax - pos, PSTR("["));
-  for (byte i = 0; i < s_httpDiscoverCount && pos < stMax - 64; i++) {
-    if (i > 0) pos += snprintf_P(pszOut + pos, stMax - pos, PSTR(","));
-    pos += snprintf_P(pszOut + pos, stMax - pos, PSTR("{\"DeviceName\":\"%s\",\"DeviceID\":\"%s\",\"DeviceMAC\":\"%s\",\"DeviceIP\":\"%s\"}"),
-      s_httpDiscoverName[i], s_httpDiscoverId[i], s_httpDiscoverMac[i], s_httpDiscoverIp[i]);
+  size_t pos = 1;
+  pszOut[0] = '[';
+  for (byte i = 0; i < s_httpDiscoverCount; i++) {
+    /* Add only complete entries, keep room for "]" and the terminating zero */
+    char szEntry[6 * HTTP_DISCOVER_STR];
+    int iLen = snprintf_P(szEntry, sizeof(szEntry), PSTR("%s{\"DeviceName\":\"%s\",\"DeviceID\":\"%s\",\"DeviceMAC\":\"%s\",\"DeviceIP\":\"%s\",\"DeviceType\":\"%s\"}"),
+      (i > 0 ? "," : ""), s_httpDiscoverName[i], s_httpDiscoverId[i], s_httpDiscoverMac[i], s_httpDiscoverIp[i], s_httpDiscoverType[i]);
+    if (iLen <= 0 || iLen >= (int)sizeof(szEntry) || pos + iLen + 2 > stMax) break;
+    memcpy(pszOut + pos, szEntry, iLen);
+    pos += iLen;
   }
-  pos += snprintf_P(pszOut + pos, stMax - pos, PSTR("]"));
+  pszOut[pos++] = ']';
+  pszOut[pos] = '\0';
   return pos;
 }
