@@ -254,7 +254,11 @@ void LEDHelper::EnableTaskProcessNextStep()
   if (handleTaskProcessNextStep == NULL) {
     xTaskCreatePinnedToCore(&TaskProcessNextStep,
                             "TaskProcessNextStep",
+#if defined(ENABLE_RELAY)
+                            8192,   /* RelayLedData may set up the relay inside this task: HTTP request + JSON */
+#else
                             4096,
+#endif
                             this,
                             DEFAULT_TASK_PRIORITY + 2, /* +2 priority */
                             &handleTaskProcessNextStep,
