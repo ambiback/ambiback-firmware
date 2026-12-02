@@ -11,6 +11,13 @@
 #define COLOR_ORDER RGB
 
 /* LED strip direction (setup). Used by cam-to-LED mapping and setup. */
+// Sides in clockwise order, same order as the camera sectors and TVSIDE in tvdetect.h
+#define SIDE_TOP 0
+#define SIDE_RIGHT 1
+#define SIDE_BOTTOM 2
+#define SIDE_LEFT 3
+#define SIDE_NONE 255
+
 #define Right_Cclock_bottom_right_up 0x01
 #define Top_Cclock_top_right_left 0x02
 #define Left_Cclock_top_left_down 0x03
@@ -189,7 +196,8 @@ public:
     void bootColorChase(byte bRed, byte bGreen, byte bBlue, byte bLedsPerStep, unsigned long lStepDelayMs, bool bOffAfter);
     void setFullColor(int iColorCode); 
     void setFullColor(byte bWhite, byte bRed, byte bGreen, byte bBlue); 
-    void setFullColor(int iControllerIndex, int iBrightNess, byte bWhite, byte bRed, byte bGreen, byte bBlue); 
+    void setFullColor(int iControllerIndex, int iBrightNess, byte bWhite, byte bRed, byte bGreen, byte bBlue);
+    void SetAmbientColor(byte bWhite, byte bRed, byte bGreen, byte bBlue); 
     void effectFadeToBlack(int iControllerIndex, int iBrightNess); 
     void toggleLed(int iControllerIndex, int iBrightNess, byte bWhite, byte bRed, byte bGreen, byte bBlue, byte bSteps, bool bLedState);
 
@@ -219,11 +227,10 @@ public:
 #if defined(ENABLE_CAM)
     // Cam2LED mapping (uses global::m_pCamProcessor for GetCamMode/GetCamDetailLevel)
     bool SetLedBufferFromCamSectors(void* pVoidCamleds);
-    bool camCalcNextLedStep(void* pVoidCamleds); 
-    void camCalcNextLedStepLeft(void* pVoidCamleds, int* piLast, bool bReverse, bool bLast);
-    void camCalcNextLedStepTop(void* pVoidCamleds, int* piLast, bool bReverse, bool bLast);
-    void camCalcNextLedStepRight(void* pVoidCamleds, int* piLast, bool bReverse, bool bLast);
-    void camCalcNextLedStepBottom(void* pVoidCamleds, int* piLast, bool bReverse, bool bLast);
+    bool camCalcNextLedStep(void* pVoidCamleds);
+    void camCalcNextLedStepSide(void* pVoidCamleds, int* piLast, byte bSide, bool bClockwise);
+    bool GetSideOrder(byte bOrder[4], bool* pbClockwise);
+    void ShowSide(byte bSide, byte bLevel);
 #endif
 
 #if defined(ENABLE_HUE)

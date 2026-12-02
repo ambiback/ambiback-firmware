@@ -542,9 +542,9 @@ void global::SetCamPreset(int iIndex, void* voidresponse, bool bEpprom, bool bRe
     if ( iIndex == CAM_custom) {
       // Load CUSTOM from store EEPROM
       global::SetCamWbMode( global::m_pEepromHelper->GetSettingInt("CamWbMode", iCamWbMode), false);
-      global::SetCamColorCorRed(global::m_pEepromHelper->GetSettingByte("CamColCrRed", bCamColCorRed), false);
-      global::SetCamColorCorGreen(global::m_pEepromHelper->GetSettingByte("CamColCrGreen", bCamColCorGreen), false);
-      global::SetCamColorCorBlue(global::m_pEepromHelper->GetSettingByte("CamColCrBlue", bCamColCorBlue), false);
+      global::SetCamColorCorRed(global::m_pEepromHelper->GetSettingByte("CamColCorRed", bCamColCorRed), false);
+      global::SetCamColorCorGreen(global::m_pEepromHelper->GetSettingByte("CamColCorGreen", bCamColCorGreen), false);
+      global::SetCamColorCorBlue(global::m_pEepromHelper->GetSettingByte("CamColCorBlue", bCamColCorBlue), false);
       global::SetCamContrast(global::m_pEepromHelper->GetSettingInt("CamContrast", iCamContrast), false);
       global::SetCamBrightness(global::m_pEepromHelper->GetSettingInt("CamBrightness", iCamBrightness), false);
       global::SetCamSaturation(global::m_pEepromHelper->GetSettingInt("CamSaturation", iCamSaturation), false);

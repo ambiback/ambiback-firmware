@@ -42,6 +42,14 @@ Die vollständige Liste steht auf der [AmbiBack-Teileseite](https://www.ambiback
 
 *Die Amazon-Links sind Partnerlinks. Als Amazon-Partner verdiene ich an qualifizierten Verkäufen.*
 
+## Basis-Weboberfläche
+
+Das Gerät liefert eine kleine Seite ohne externe Abhängigkeiten, sie funktioniert also auch ohne Internet. Sie umfasst Modus, Helligkeit, Farbe und Bewegung, Ambient-Szenen, LED-Streifen, Kamerabild und Kameraeinstellungen, Eckpunkte, Relay-Ziel, Smart Home, Netzwerk und Geräteeinstellungen. Hue-Kopplung und die Zuordnung der Hue-Lampen gibt es nur in der vollen UI. **Open full UI** ganz oben öffnet sie mit der Adresse dieses Geräts, dafür ist Internet nötig. Der Browser kann nach Zugriff auf das lokale Netzwerk fragen oder ihn blockieren.
+
+**Detect TV corners** (Kamerageräte): Zuerst den LED-Controller auswählen und den LED-Streifen einrichten, dann den Knopf drücken. Die LEDs leuchten etwa 20 Sekunden lang Seite für Seite, bei schwierigem Licht bis zu einer Minute. Ein dunkler Raum und eine Wand hinter dem TV helfen. Noch nicht auf echter Hardware getestet.
+
+<img src="docs/images/webui-camera.jpg" width="280" alt="Kamera-Bereich"> <img src="docs/images/webui-led.jpg" width="280" alt="Bereich Farbe und Bewegung">
+
 ## Bauen
 
 Voraussetzungen sind die Arduino IDE oder `arduino-cli` mit ESP32-Board-Unterstützung sowie Node.js und Python für die Web-Oberfläche. Als externe Bibliotheken werden unter anderem AsyncTCP, ESPAsyncWebServer, FastLED und IRremoteESP8266 verwendet.

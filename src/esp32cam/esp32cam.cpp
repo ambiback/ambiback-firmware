@@ -9,12 +9,14 @@ CameraClass Camera;
 
 bool
 CameraClass::begin(const Config& config) {
+  SensorLock lock;
   lastEspErr = esp_camera_init(reinterpret_cast<const camera_config_t*>(config.m_cfg));
   return lastEspErr == ESP_OK;
 }
 
 bool
 CameraClass::end() {
+  SensorLock lock;
   lastEspErr = esp_camera_deinit();
   return lastEspErr == ESP_OK;
 }
@@ -36,6 +38,7 @@ CameraClass::listResolutions() const {
 
 bool
 CameraClass::changeResolution(const Resolution& resolution, int sleepFor) {
+  SensorLock lock;
   sensor_t* sensor = esp_camera_sensor_get();
   if (sensor == nullptr) {
     return false;

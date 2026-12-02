@@ -14,33 +14,37 @@ public:
   CamProcessor();
   ~CamProcessor();
 
-  /* Sector output buffer: set before ProcessFrame/camCalcColorsFromCamPoints. */
+  /* Sector output buffer: set before camProcessJpeg. */
   void SetSectorOutputBuffer(void* pCamleds) { m_pVoidCamleds = pCamleds; }
-  void SetPshPixels(short* pshPixels) { m_pshPixels = pshPixels; }
-  void SetPshBlackPixels(short* pshBlackPixels) { m_pshBlackPixels = pshBlackPixels; }
   void SetFrameWidth(int iWidth) { m_frameWidth = iWidth; }
   void SetFrameHeight(int iHeight) { m_frameHeight = iHeight; }
   void SetRealFrameWidth(int iWidth) { m_realframeWidth = iWidth; }
   void SetRealFrameHeight(int iHeight) { m_realframeHeight = iHeight; }
 
-  /* JPEG decode. camJpg2rgb888 is static; camJpg2rgbDirectProcess uses this instance for callbacks. */
-  static bool camJpg2rgb888(const uint8_t* src, size_t src_len, uint8_t* out, int scale);
-  bool camJpg2rgbDirectProcess(const uint8_t* src, size_t src_len, int scale);
-  /* Used by JPEG direct decode callback (internal). */
-  bool ProcessRgbDirectBlock(uint16_t x, uint16_t y, uint16_t w, uint16_t h, uint8_t* data, bool isStart, bool isEnd);
+  /* JPEG decode: the callback gets the image block by block as RGB and returns false to stop.
+     scale: 0 = 1/1, 1 = 1/2, 2 = 1/4, 3 = 1/8. Can be used from every task. */
+  typedef bool (*blockcallback)(void* arg, int x, int y, int w, int h, const uint8_t* rgb);
+  static bool camDecodeJpeg(const uint8_t* src, size_t src_len, int scale, blockcallback cb, void* arg);
+  /* JPEG image -> sector colors */
+  bool camProcessJpeg(const uint8_t* src, size_t src_len, int scale);
+  bool ProcessRgbBlock(int x, int y, int w, int h, const uint8_t* rgb);
+  void camApplyExposure();
 
-  /* Sector geometry: allocates and owns m_piCamPoints and m_pRectAreas. */
-  int* camCalcCamPointAreas(int frameWidth, int frameHeight);
-  int* GetCamPoints() { return m_piCamPoints; }
-  rectanglepoints* GetMainRectArea() { return &m_MainRectArea; }
-  rectanglepoints* GetMainInnerRectArea() { return &m_MainInnerRectArea; }
+  /* Sector geometry, rebuilt by TaskCam only. Other tasks need GeoLock for everything below. */
+  bool camCalcCamPointAreas(int frameWidth, int frameHeight);
+  bool camGeoLock();
+  void camGeoUnlock();
+  bool HasGeometry() { return m_pGeoTable != NULL; }
+  int GetGeoWidth() { return m_iGeoWidth; }
+  int GetGeoHeight() { return m_iGeoHeight; }
+  byte GetGeoMode() { return m_bGeoMode; }
+  byte GetGeoLevel() { return m_bGeoLevel; }
+  /* Sector of a pixel, CAM_SECTOR_NONE or CAM_SECTOR_OUTSIDE */
+  byte GetGeoSector(int x, int y) { return m_pGeoTable[(y * m_iGeoWidth + x) * 2]; }
   rectanglepoints* GetRectAreas() { return m_pRectAreas; }
 
-  /* Image -> sector colors. Call after SetSectorOutputBuffer/SetPshPixels/SetPshBlackPixels/SetFrameWidth/SetFrameHeight. */
-  void camCalcColorsFromCamPoints(uint8_t* uiData, int iFormat);
   void camCalcColorsInitGlobalVariables();
   void camCalcColorsInitFrameVariables();
-  void camCalcColorsProcessPixel(int x, int y, int* piRed, int* piGreen, int* piBlue, int iAvarage);
   void camCalcColorsFinishFrameVariables();
   void camSetJpegProperties(int iFrameWidth, int* piJpgScale, int* piMulti, int* piFinalWidth, int* piFinalHeight);
 
@@ -68,12 +72,6 @@ public:
   byte GetCamDetailLevel() { return m_bCamDetailLevel; }
   void SetCamDetailLevel(byte bNew, bool bEpprom);
   void SetCamDetailLevel(byte bNew) { SetCamDetailLevel(bNew, true); }
-  /* Sector indices for cam-to-LED mapping (used by LEDHelper::camCalcNextLedStep*) */
-  byte GetCamDetailLeft() { return m_bCamDetailLeft; }
-  byte GetCamDetailTop() { return m_bCamDetailTop; }
-  byte GetCamDetailRight() { return m_bCamDetailRight; }
-  byte GetCamDetailBottom() { return m_bCamDetailBottom; }
-
   float GetCamInnerHori() { return m_flCamInnerHori; }
   void SetCamInnerHori(float flNew, bool bEpprom);
   void SetCamInnerHori(float flNew) { SetCamInnerHori(flNew, true); }
@@ -141,8 +139,6 @@ public:
   int GetInnerBottomFirstLine() { return m_iInnerBottomFirstLine; }
   int GetInnerLeftLastPixel() { return m_iInnerLeftLastPixel; }
   int GetInnerRightFirstPixel() { return m_iInnerRightFirstPixel; }
-  int Getlev1size() { return m_lev1size; }
-  int Getlev2size() { return m_lev2size; }
   byte GetColBlackRemoveTreshold() { return m_bColBlackRemoveTreshold; }
   int GetBelowWhiteSectors() { return m_iBelowWhiteSectors; }
   int GetTotalSectors() { return m_bSectors; }
@@ -159,17 +155,14 @@ public:
   int GetAvrInside() { return m_iAvrInside; }
   void AddAvrInside(int iAdd) { m_iAvrInsideCtr += iAdd; }
   byte GetColActivationTreshold() { return m_bColActivationTreshold; }
-  byte GetSectorsMatchCount() { return m_bSectorsMatchCount; }
-  byte* GetSectorsMatch() { return &m_bSectorsMatch[0]; }
 
-  /* Helpers for geometry (used by camCalcCamPointAreas / camCalcColorsProcessPixel). */
-  float camCalcColorsArea(int x1, int y1, int x2, int y2, int x3, int y3);
-  bool camCalcColorsIsPixelInside(float A, int x1, int y1, int x2, int y2, int x3, int y3, int x4, int y4, int x, int y);
+  /* Helpers for geometry */
+  int camCalcColorsArea(int x1, int y1, int x2, int y2, int x3, int y3);
+  bool camCalcColorsIsPixelInside(int A, int x1, int y1, int x2, int y2, int x3, int y3, int x4, int y4, int x, int y);
+  int camMarkArea(uint8_t* pTable, int frameWidth, int frameHeight, const rectanglepoints* a, int iSector, byte bMark, byte bMode);
 
 private:
   void* m_pVoidCamleds;
-  short* m_pshPixels;
-  short* m_pshBlackPixels;
   int m_frameWidth;
   int m_frameHeight;
   int m_realframeWidth;
@@ -182,10 +175,6 @@ private:
   byte m_bCamMode;
   byte m_bCamDetailLevel;
   byte m_bCamDetailSmooth;
-  byte m_bCamDetailTop;
-  byte m_bCamDetailRight;
-  byte m_bCamDetailBottom;
-  byte m_bCamDetailLeft;
 
   byte m_bCamSmooth;
   byte m_bCamSmoothEnable;
@@ -206,8 +195,6 @@ private:
   unsigned long m_lGainLastUpdateUp;
   unsigned long m_lGainLastUpdateDown;
 
-  int m_lev1size;
-  int m_lev2size;
   int m_iTopFirstLine;
   int m_iBottomLastLine;
   int m_iLeftFirstPixel;
@@ -218,9 +205,16 @@ private:
   int m_iInnerLeftLastPixel;
   int m_iInnerRightFirstPixel;
 
-  int m_iaRed[MAX_LEDS];
-  int m_iaGreen[MAX_LEDS];
-  int m_iaBlue[MAX_LEDS];
+  int m_iaRed[CAM_MAX_CALC_LEDS_ALL];
+  int m_iaGreen[CAM_MAX_CALC_LEDS_ALL];
+  int m_iaBlue[CAM_MAX_CALC_LEDS_ALL];
+  int m_iaPixels[CAM_MAX_CALC_LEDS_ALL];
+  byte m_bLutRed[256];
+  byte m_bLutGreen[256];
+  byte m_bLutBlue[256];
+  byte m_bLutFactor[3];
+  bool m_bLutValid;
+  bool m_bCountWhite;
   int m_iWhiteSectors;
   int m_iBelowWhiteSectors;
   int m_iBlackSectors;
@@ -240,8 +234,6 @@ private:
   byte m_bSectors;
   byte m_bSectorSteps;
   byte m_bSectorStart;
-  byte m_bSectorsMatchCount;
-  byte m_bSectorsMatch[CAM_MAX_CALC_LEDS_ALL];
   byte m_bWhiteMinimumPercent;
   byte m_bCamAdaptiveGainDown;
   byte m_bCamAdaptiveGainUp;
@@ -255,13 +247,15 @@ private:
   void* m_pLedSmoothFrames; /* CRGB* for cam smoothing frames */
   int* m_pBlackDetected;
   int m_iBlackDetectedSize;
-  int m_iCamCurrentJpegBlocks;
-  bool m_bCamCalcJpegBlocks;
-  byte* m_pCamPixelsInJpegBlocks;
 
   SemaphoreHandle_t m_cam_mutex;
 
-  int* m_piCamPoints;
+  SemaphoreHandle_t m_geo_mutex;
+  uint8_t* m_pGeoTable;
+  int m_iGeoWidth;
+  int m_iGeoHeight;
+  byte m_bGeoMode;
+  byte m_bGeoLevel;
   rectanglepoints m_MainRectArea;
   rectanglepoints m_MainInnerRectArea;
   rectanglepoints* m_pRectAreas;

@@ -7,162 +7,128 @@
 #include "global.h"
 #include "FastLED.h"
 #include "eepromhelper.h"
-#include "img_converters.h"
-#include "esp_err.h"
 #include "esp_heap_caps.h"
-#if !(defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3)
-#include "esp_jpg_decode.h"
-#else
-typedef esp_jpeg_image_scale_t jpg_scale_t;
-#endif
 #include "rom/tjpgd.h"
 
-typedef struct {
-  uint16_t width;
-  uint16_t height;
-  uint16_t data_offset;
-  const uint8_t* input;
-  uint8_t* output;
-} rgb_jpg_decoder;
+/* JPEG decoding with the TJpgDec in the ESP32 ROM: scaled, block by block and without
+   a frame buffer. Same code for all Arduino core versions. */
+struct camjpegctx {
+  const uint8_t* src;
+  size_t len;
+  size_t pos;
+  CamProcessor::blockcallback cb;
+  void* arg;
+};
 
-typedef struct {
-  rgb_jpg_decoder jpeg;
-  CamProcessor* pProc;
-} jpeg_direct_arg;
-
-static unsigned int _jpg_read(void* arg, size_t index, uint8_t* buf, size_t len) {
-  jpeg_direct_arg* a = (jpeg_direct_arg*)arg;
-  if (buf && a->jpeg.input)
-    memcpy(buf, a->jpeg.input + index, len);
-  return (unsigned int)len;
+static UINT camJpegIn(JDEC* jd, BYTE* buf, UINT len) {
+  camjpegctx* c = (camjpegctx*)jd->device;
+  if (len > c->len - c->pos) len = c->len - c->pos;
+  if (buf) memcpy(buf, c->src + c->pos, len);
+  c->pos += len;
+  return len;
 }
 
-static bool _rgb_write(void* arg, uint16_t x, uint16_t y, uint16_t w, uint16_t h, uint8_t* data) {
-  rgb_jpg_decoder* jpeg = (rgb_jpg_decoder*)arg;
-  if (!data) {
-    if (x == 0 && y == 0) {
-      jpeg->width = w;
-      jpeg->height = h;
-      if (!jpeg->output)
-        jpeg->output = (uint8_t*)_malloc_psram((w * h * 3) + jpeg->data_offset);
-      if (!jpeg->output) return false;
-    }
-    return true;
-  }
-  size_t jw = jpeg->width * 3;
-  size_t t = y * jw;
-  size_t b = t + (h * jw);
-  size_t l = x * 3;
-  uint8_t* out = jpeg->output + jpeg->data_offset;
-  uint8_t* o = out;
-  size_t iy, ix;
-  w = w * 3;
-  for (iy = t; iy < b; iy += jw) {
-    o = out + iy + l;
-    for (ix = 0; ix < w; ix += 3) {
-      o[ix] = data[ix + 2];
-      o[ix + 1] = data[ix + 1];
-      o[ix + 2] = data[ix];
-    }
-    data += w;
-  }
+static UINT camJpegOut(JDEC* jd, void* bitmap, JRECT* r) {
+  camjpegctx* c = (camjpegctx*)jd->device;
+  return c->cb(c->arg, r->left, r->top, r->right - r->left + 1, r->bottom - r->top + 1, (const uint8_t*)bitmap) ? 1 : 0;
+}
+
+bool CamProcessor::camDecodeJpeg(const uint8_t* src, size_t src_len, int scale, blockcallback cb, void* arg) {
+  const size_t workSize = 3100;
+  /* Own work memory per call, decoding may run in several tasks at the same time */
+  void* work = heap_caps_malloc(workSize, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  if (work == NULL) return false;
+  JDEC jd;
+  camjpegctx ctx = { src, src_len, 0, cb, arg };
+  JRESULT res = jd_prepare(&jd, camJpegIn, work, workSize, &ctx);
+  if (res == JDR_OK)
+    res = jd_decomp(&jd, camJpegOut, (BYTE)scale);
+  free(work);
+  /* JDR_INTR: the callback does not need the rest of the image */
+  return (res == JDR_OK || res == JDR_INTR);
+}
+
+static bool camBlockToSectors(void* arg, int x, int y, int w, int h, const uint8_t* rgb) {
+  return ((CamProcessor*)arg)->ProcessRgbBlock(x, y, w, h, rgb);
+}
+
+bool CamProcessor::camProcessJpeg(const uint8_t* src, size_t src_len, int scale) {
+  camCalcColorsInitFrameVariables();
+  if (!camDecodeJpeg(src, src_len, scale, camBlockToSectors, this)) return false;
+  camCalcColorsFinishFrameVariables();
   return true;
 }
 
-static bool _rgb_direct(void* arg, uint16_t x, uint16_t y, uint16_t w, uint16_t h, uint8_t* data) {
-  jpeg_direct_arg* a = (jpeg_direct_arg*)arg;
-  bool isStart = (!data && x == 0 && y == 0);
-  bool isEnd = (!data && !isStart);
-  if (isStart) {
-    a->jpeg.width = w;
-    a->jpeg.height = h;
-  }
-  return a->pProc->ProcessRgbDirectBlock(x, y, w, h, data, isStart, isEnd);
-}
+/* Hot path: called for every MCU of every frame */
+bool CamProcessor::ProcessRgbBlock(int x, int y, int w, int h, const uint8_t* rgb) {
+  /* Nothing of interest below the TV, stop decoding */
+  if (y > m_iBottomLastLine) return false;
 
-bool CamProcessor::ProcessRgbDirectBlock(uint16_t x, uint16_t y, uint16_t w, uint16_t h, uint8_t* data, bool isStart, bool isEnd) {
-  if (isStart) {
-    camCalcColorsInitFrameVariables();
-    return true;
-  }
-  if (isEnd) {
-    camCalcColorsFinishFrameVariables();
-    return true;
-  }
-  int iBlue, iRed, iGreen, iAvarage;
-  size_t outputWidthBytes = w * 3;
-  size_t yEnd = y + h;
-  size_t xInLine = 0;
-  size_t xBytePos = 0;
-  int* piCamPoints = m_piCamPoints;
-  if (m_bCamCalcJpegBlocks && m_pCamPixelsInJpegBlocks != NULL) {
-    for (size_t y1 = y; y1 < yEnd; y1++) {
-      for (size_t x1 = 0; x1 < w; x1++) {
-        xInLine = x + x1;
-        if (TestBit(piCamPoints, BitIndexEx(LEDSINGLECOLOR, y1, xInLine, Getlev1size(), Getlev2size()))) {
-          m_pCamPixelsInJpegBlocks[m_iCamCurrentJpegBlocks] = 1;
-          break;
-        }
+  const int skipLine = w * 3;
+  const int xEnd = (x + w > m_iGeoWidth ? m_iGeoWidth : x + w);
+  const int yEnd = (y + h > m_iGeoHeight ? m_iGeoHeight : y + h);
+  for (int v = y; v < yEnd; v++, rgb += skipLine) {
+    const uint8_t* sec = m_pGeoTable + (v * m_iGeoWidth + x) * 2;
+    const uint8_t* px = rgb;
+    for (int u = x; u < xEnd; u++, px += 3, sec += 2) {
+      const int sum = px[0] + px[1] + px[2];
+      if (sec[0] == CAM_SECTOR_OUTSIDE) {
+        m_iSkipPixels++;
+        m_iAvrOutsideCtr += sum;
+        continue;
       }
-      if (m_pCamPixelsInJpegBlocks[m_iCamCurrentJpegBlocks] == 1) break;
+      const int r = m_bLutRed[px[0]], g = m_bLutGreen[px[1]], b = m_bLutBlue[px[2]];
+      if (m_bColBlackRemoveTreshold != 0 &&
+          r < m_bColBlackRemoveTreshold && g < m_bColBlackRemoveTreshold && b < m_bColBlackRemoveTreshold) {
+        m_iBlackPixels++;
+        continue;
+      }
+      m_iTotalPixels++;
+      m_iAvrInsideCtr += sum;
+      uint8_t n = sec[0];
+      if (n == CAM_SECTOR_NONE) continue;
+      m_iaRed[n] += r;
+      m_iaGreen[n] += g;
+      m_iaBlue[n] += b;
+      m_iaPixels[n]++;
+      if (m_bCountWhite && (r >= m_bWhiteActivationTreshold || g >= m_bWhiteActivationTreshold || b >= m_bWhiteActivationTreshold))
+        m_iWhitePixels++;
+      n = sec[1];
+      if (n == CAM_SECTOR_NONE) continue;
+      m_iaRed[n] += r;
+      m_iaGreen[n] += g;
+      m_iaBlue[n] += b;
+      m_iaPixels[n]++;
     }
   }
-  if (m_pCamPixelsInJpegBlocks == NULL || m_pCamPixelsInJpegBlocks[m_iCamCurrentJpegBlocks] == 1) {
-    for (size_t y1 = y; y1 < yEnd; y1++) {
-      for (size_t x1 = 0; x1 < w; x1++) {
-        xInLine = x + x1;
-        xBytePos = x1 * 3;
-        iBlue = data[xBytePos + 2];
-        iGreen = data[xBytePos + 1];
-        iRed = data[xBytePos];
-        iAvarage = iRed + iGreen + iBlue;
-        if (TestBit(piCamPoints, BitIndexEx(LEDSINGLECOLOR, y1, xInLine, Getlev1size(), Getlev2size())))
-          camCalcColorsProcessPixel(xInLine, y1, &iRed, &iGreen, &iBlue, iAvarage);
-        else {
-          IncrementSkipPixels();
-          AddAvrOutside(iAvarage);
-        }
-      }
-      data += outputWidthBytes;
-      _taskYIELD();
-    }
-  } else {
-    for (size_t y1 = y; y1 < yEnd; y1++) {
-      for (size_t x1 = 0; x1 < w; x1++) {
-        xBytePos = x1 * 3;
-        IncrementSkipPixels();
-        AddAvrOutside(data[xBytePos + 2] + data[xBytePos + 1] + data[xBytePos]);
-      }
-      data += outputWidthBytes;
-    }
-  }
-  m_iCamCurrentJpegBlocks++;
   return true;
 }
 
 CamProcessor::CamProcessor() {
   // All pointers that setters may free() must be NULL before any setter is called
   m_pRectAreas = NULL;
-  m_pLedSmoothFrames = NULL;
-  m_pBlackDetected = NULL;
-  m_pCamPixelsInJpegBlocks = NULL;
-  m_piCamPoints = NULL;
+  m_pGeoTable = NULL;
+  m_iGeoWidth = 0;
+  m_iGeoHeight = 0;
+  m_bGeoMode = LED_MODE_CAM_DETAIL;
+  m_bGeoLevel = CAM_MIN_CALC_LEDS_SIDE;
   m_pVoidCamleds = NULL;
-  m_pshPixels = NULL;
-  m_pshBlackPixels = NULL;
+  m_bCamSmooth = 0;
+  m_bCamBlackThresholdSmoothing = 0;
+  /* Fixed size and never freed: other tasks may use them at any time */
+  m_iBlackDetectedSize = (CAM_MAX_CALC_LEDS_ALL / 8) * (BLACKDETECT_MAX + 1);
+  m_pBlackDetected = (int*)calloc(1, m_iBlackDetectedSize);
+  /* Allocated when smoothing is switched on, see SetCamSmoothEnable */
+  m_pLedSmoothFrames = NULL;
   m_frameWidth = 0;
   m_frameHeight = 0;
   m_realframeWidth = 0;
   m_realframeHeight = 0;
   m_bCameraPointsUpdated = true;
-  m_aCameraPoint[0].x = 25;
-  m_aCameraPoint[0].y = 25;
-  m_aCameraPoint[1].x = 75;
-  m_aCameraPoint[1].y = 25;
-  m_aCameraPoint[2].x = 25;
-  m_aCameraPoint[2].y = 75;
-  m_aCameraPoint[3].x = 75;
-  m_aCameraPoint[3].y = 75;
+  for (int i = 0; i <= 4; i++) {
+    m_aCameraPoint[i].x = (i == POINT_TOP_RIGHT || i == POINT_BOTTOM_RIGHT ? 75 : 25);
+    m_aCameraPoint[i].y = (i == POINT_BOTTOM_LEFT || i == POINT_BOTTOM_RIGHT ? 75 : 25);
+  }
   m_iColorBoostMaxPercent = 0;
   m_bCamMode = LED_MODE_CAM_DETAIL;
   m_bCamDetailLevel = (psramFound() ? CAM_DEFAULT_CALC_LEDS_SIDE : CAM_MIN_CALC_LEDS_SIDE);
@@ -182,22 +148,17 @@ CamProcessor::CamProcessor() {
   m_lAdptLastUpdate = 0;
   m_lGainLastUpdateUp = 0;
   m_lGainLastUpdateDown = 0;
-  m_lev1size = 0;
-  m_lev2size = 0;
   m_iTopFirstLine = 0;
   m_iBottomLastLine = 0;
   m_iLeftFirstPixel = 0;
   m_iRightLastPixel = 0;
   m_bInnerRectangle = false;
+  m_bLutValid = false;
+  m_bCountWhite = false;
   m_iInnerTopLastLine = -1;
   m_iInnerBottomFirstLine = -1;
   m_iInnerLeftLastPixel = -1;
   m_iInnerRightFirstPixel = -1;
-  m_iBlackDetectedSize = 0;
-  m_iCamCurrentJpegBlocks = 0;
-  m_bCamCalcJpegBlocks = true;
-  m_bSectorsMatchCount = 0;
-  memset(m_bSectorsMatch, 0, CAM_MAX_CALC_LEDS_ALL * sizeof(byte));
   m_iSkipPixels = 0;
   m_iAvrOutsideCtr = 0;
   m_iAvrInsideCtr = 0;
@@ -220,6 +181,7 @@ CamProcessor::CamProcessor() {
   m_MainInnerRectArea.bottomright.x = -1;
   m_MainInnerRectArea.bottomright.y = -1;
   m_cam_mutex = xSemaphoreCreateMutex();
+  m_geo_mutex = xSemaphoreCreateMutex();
 }
 
 CamProcessor::~CamProcessor() {
@@ -231,13 +193,9 @@ CamProcessor::~CamProcessor() {
     free(m_pBlackDetected);
     m_pBlackDetected = NULL;
   }
-  if (m_pCamPixelsInJpegBlocks) {
-    free(m_pCamPixelsInJpegBlocks);
-    m_pCamPixelsInJpegBlocks = NULL;
-  }
-  if (m_piCamPoints) {
-    free(m_piCamPoints);
-    m_piCamPoints = NULL;
+  if (m_pGeoTable) {
+    free(m_pGeoTable);
+    m_pGeoTable = NULL;
   }
   if (m_pRectAreas) {
     free(m_pRectAreas);
@@ -246,6 +204,10 @@ CamProcessor::~CamProcessor() {
   if (m_cam_mutex) {
     vSemaphoreDelete(m_cam_mutex);
     m_cam_mutex = NULL;
+  }
+  if (m_geo_mutex) {
+    vSemaphoreDelete(m_geo_mutex);
+    m_geo_mutex = NULL;
   }
 }
 
@@ -271,19 +233,11 @@ void CamProcessor::SetCamBlackThresholdSmoothing(byte bNew, bool bEpprom) {
     m_bCamBlackThresholdSmoothing = bNew;
     if (bEpprom)
       global::m_pEepromHelper->SetSettingByte("CamBlackSmooth", bNew);
-    if (m_pBlackDetected != NULL) {
-      free(m_pBlackDetected);
-      m_pBlackDetected = NULL;
-    }
-    if (m_bCamBlackThresholdSmoothing > 0) {
-      m_iBlackDetectedSize = ((CAM_MAX_CALC_LEDS_ALL * (m_bCamBlackThresholdSmoothing + 1)) / 8);
-      m_pBlackDetected = (int*)_malloc_psram(m_iBlackDetectedSize);
-      if (m_pBlackDetected) memset(m_pBlackDetected, 0, m_iBlackDetectedSize);
-    }
   }
 }
 
 void CamProcessor::SetCamMode(byte bNew, bool bEpprom) {
+  if (bNew > LED_MODE_CAM_DETAIL) return;
   m_bCamMode = bNew;
   m_bCameraPointsUpdated = true;
   if (bEpprom)
@@ -291,44 +245,34 @@ void CamProcessor::SetCamMode(byte bNew, bool bEpprom) {
 }
 
 void CamProcessor::SetCamDetailLevel(byte bNew, bool bEpprom) {
-  if (!psramFound() && bNew > CAM_DEFAULT_CALC_LEDS_SIDE) {
-    global::errprintf_P(PSTR("CamProcessor: SetCamDetailLevel PSRAM disabled, MAX limit to %d\n"), CAM_DEFAULT_CALC_LEDS_SIDE);
-    bNew = CAM_MIN_CALC_LEDS_SIDE;
-  }
+  byte bMax = (psramFound() ? CAM_MAX_CALC_LEDS_SIDE : CAM_DEFAULT_CALC_LEDS_SIDE);
+  if (bNew > bMax) bNew = bMax;
+  if (bNew < CAM_MIN_CALC_LEDS_SIDE) bNew = CAM_MIN_CALC_LEDS_SIDE;
+  /* Only store the value, TaskCam rebuilds the geometry before the next frame */
   m_bCamDetailLevel = bNew;
-  m_bCamDetailTop = m_bCamDetailLevel * 0 + 1;
-  m_bCamDetailRight = m_bCamDetailLevel * 1 + 1;
-  m_bCamDetailBottom = m_bCamDetailLevel * 2 + 1;
-  m_bCamDetailLeft = m_bCamDetailLevel * 3 + 1;
   m_bCameraPointsUpdated = true;
   if (bEpprom)
     global::m_pEepromHelper->SetSettingByte(CAM_DETAILLEV_START, bNew);
-  int iDetailLevel = CAM_SECTOR_COUNT(m_bCamDetailLevel);
-  rectanglepoints* pNew = (rectanglepoints*)_malloc_psram(iDetailLevel * sizeof(rectanglepoints));
-  if (pNew) {
-    if (m_pRectAreas) free(m_pRectAreas);
-    m_pRectAreas = pNew;
-  }
 }
 
 void CamProcessor::SetCamInnerHori(float flNew, bool bEpprom) {
   if (flNew > 0.50f)
     m_flCamInnerHori = 0.50f;
   else
-    m_flCamInnerHori = flNew;
+    m_flCamInnerHori = (flNew < 0.0f ? 0.0f : flNew);
   m_bCameraPointsUpdated = true;
   if (bEpprom)
-    global::m_pEepromHelper->SetSettingFloat("CamInnerHori", flNew);
+    global::m_pEepromHelper->SetSettingFloat("CamInnerHori", m_flCamInnerHori);
 }
 
 void CamProcessor::SetCamInnerVert(float flNew, bool bEpprom) {
   if (flNew > 0.50f)
     m_flCamInnerVert = 0.50f;
   else
-    m_flCamInnerVert = flNew;
+    m_flCamInnerVert = (flNew < 0.0f ? 0.0f : flNew);
   m_bCameraPointsUpdated = true;
   if (bEpprom)
-    global::m_pEepromHelper->SetSettingFloat("CamInnerVert", flNew);
+    global::m_pEepromHelper->SetSettingFloat("CamInnerVert", m_flCamInnerVert);
 }
 
 void CamProcessor::SetCamDetailSmooth(byte bNew, bool bEpprom) {
@@ -363,18 +307,21 @@ void CamProcessor::SetCamSmooth(byte bNew, bool bEpprom) {
 }
 
 void CamProcessor::SetCamSmoothEnable(byte bNew, bool bEpprom) {
-  m_bCamSmoothEnable = bNew;
-  if (m_pLedSmoothFrames != NULL) {
-    free(m_pLedSmoothFrames);
-    m_pLedSmoothFrames = NULL;
+  const size_t stSize = MAX_LEDS * sizeof(struct CRGB) * (CAM_SMOOTH_FRAMES_MAX + 1);
+  if (bNew > 0) {
+    if (m_pLedSmoothFrames == NULL) {
+      /* Allocated once and never freed: the LED task uses it at any time.
+         Without PSRAM this is internal memory, so only when smoothing is used. */
+      void* pNew = _malloc_psram(stSize);
+      if (pNew) memset(pNew, 0, stSize);
+      m_pLedSmoothFrames = pNew;
+    } else {
+      memset(m_pLedSmoothFrames, 0, stSize);
+    }
   }
+  m_bCamSmoothEnable = bNew;
   if (bEpprom)
     global::m_pEepromHelper->SetSettingByte("CamSmoothEnable", bNew);
-  if (m_bCamSmoothEnable > 0) {
-    int iArraySize = (MAX_LEDS * sizeof(struct CRGB) * (CAM_SMOOTH_FRAMES_MAX + 1));
-    m_pLedSmoothFrames = _malloc_psram(iArraySize);
-    if (m_pLedSmoothFrames) memset(m_pLedSmoothFrames, 0, iArraySize);
-  }
 }
 
 void CamProcessor::SetCamSmoothMaxFrames(byte bNew, bool bEpprom) {
@@ -420,67 +367,30 @@ void CamProcessor::camMutexRelease() {
 void CamProcessor::camSetJpegProperties(int iFrameWidth, int* piJpgScale, int* piMulti, int* piFinalWidth, int* piFinalHeight) {
   int iQuality = (global::GetCamHighQuality() == 0 ? 1 : 2);
   if (iFrameWidth > 800) {
-    *piJpgScale = (global::GetCamHighQuality() == 0 ? JPG_SCALE_8X : JPG_SCALE_4X);
+    *piJpgScale = (global::GetCamHighQuality() == 0 ? 3 : 2);
     *piMulti = 8 / iQuality;
     *piFinalWidth = *piFinalWidth / (8 / iQuality);
     *piFinalHeight = *piFinalHeight / (8 / iQuality);
   } else if (iFrameWidth >= 640) {
-    *piJpgScale = (global::GetCamHighQuality() == 0 ? JPG_SCALE_4X : JPG_SCALE_2X);
+    *piJpgScale = (global::GetCamHighQuality() == 0 ? 2 : 1);
     *piMulti = 4 / iQuality;
     *piFinalWidth = *piFinalWidth / (4 / iQuality);
     *piFinalHeight = *piFinalHeight / (4 / iQuality);
   } else if (iFrameWidth >= 160) {
-    *piJpgScale = (global::GetCamHighQuality() == 0 ? JPG_SCALE_2X : JPG_SCALE_NONE);
+    *piJpgScale = (global::GetCamHighQuality() == 0 ? 1 : 0);
     *piMulti = 2 / iQuality;
     *piFinalWidth = *piFinalWidth / (2 / iQuality);
     *piFinalHeight = *piFinalHeight / (2 / iQuality);
   } else {
-    *piJpgScale = JPG_SCALE_NONE;
+    *piJpgScale = 0;
   }
-}
-
-bool CamProcessor::camJpg2rgb888(const uint8_t* src, size_t src_len, uint8_t* out, int scale) {
-#if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3
-  (void)scale;
-  return fmt2rgb888(src, src_len, PIXFORMAT_JPEG, out);
-#else
-  rgb_jpg_decoder jpeg;
-  jpeg.width = 0;
-  jpeg.height = 0;
-  jpeg.input = src;
-  jpeg.output = out;
-  jpeg.data_offset = 0;
-  if (esp_jpg_decode(src_len, (jpg_scale_t)scale, _jpg_read, _rgb_write, (void*)&jpeg) != ESP_OK)
-    return false;
-  return true;
-#endif
-}
-
-bool CamProcessor::camJpg2rgbDirectProcess(const uint8_t* src, size_t src_len, int scale) {
-#if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3
-  (void)src;
-  (void)src_len;
-  (void)scale;
-  return false;
-#else
-  jpeg_direct_arg a;
-  a.jpeg.width = 0;
-  a.jpeg.height = 0;
-  a.jpeg.input = src;
-  a.jpeg.output = NULL;
-  a.jpeg.data_offset = 0;
-  a.pProc = this;
-  if (esp_jpg_decode(src_len, (jpg_scale_t)scale, _jpg_read, _rgb_direct, (void*)&a) != ESP_OK)
-    return false;
-  return true;
-#endif
 }
 
 void CamProcessor::PreProcessCameraSmoothing(byte bIndex, int* piRed, int* piGreen, int* piBlue, void* pVoidLedFrames) {
   CRGB* pLedFrames = (CRGB*)pVoidLedFrames;
   if (pLedFrames == NULL) return;
   int iFirstIdx = bIndex;
-  byte bSmoothingSteps = 0;
+  int iSmoothingSteps = 0;
   int iRed = *piRed;
   int iGreen = *piGreen;
   int iBlue = *piBlue;
@@ -492,27 +402,30 @@ void CamProcessor::PreProcessCameraSmoothing(byte bIndex, int* piRed, int* piGre
       ((GetGainLastUpdateUp() + m_iWhiteAdaptiveChangeDelay) > millis() ||
        (GetGainLastUpdateDown() + m_iWhiteAdaptiveChangeDelay) > millis())) {
     m_bCamSmoothCurrentMaxStep[bIndex] = m_bCamSmoothMaxFrames;
-    bSmoothingSteps = m_bCamSmoothMaxFrames;
+    iSmoothingSteps = m_bCamSmoothMaxFrames;
   } else {
-    bSmoothingSteps = (iDiff > 0 ? (iDiff < m_bCamSmoothMaxDiff ? m_bCamSmoothCurrentMaxStep[bIndex] - (iDiff / m_bCamSmoothFrameStep[bIndex]) : 0) : m_bCamSmoothCurrentMaxStep[bIndex]);
+    iSmoothingSteps = (iDiff > 0 ? (iDiff < m_bCamSmoothMaxDiff ? m_bCamSmoothCurrentMaxStep[bIndex] - (iDiff / (m_bCamSmoothFrameStep[bIndex] > 0 ? m_bCamSmoothFrameStep[bIndex] : 1)) : 0) : m_bCamSmoothCurrentMaxStep[bIndex]);
   }
-  if (bSmoothingSteps > 0) {
-    for (byte z = 0; z < bSmoothingSteps; z++) {
+  /* A small MaxDiff with many frames gives more steps than frames */
+  if (iSmoothingSteps < 0) iSmoothingSteps = 0;
+  if (iSmoothingSteps > CAM_SMOOTH_FRAMES_MAX) iSmoothingSteps = CAM_SMOOTH_FRAMES_MAX;
+  if (iSmoothingSteps > 0) {
+    for (byte z = 0; z < iSmoothingSteps; z++) {
       int iAddIdx = z * MAX_LEDS;
       *piRed += (pLedFrames + iAddIdx + bIndex)->r;
       *piGreen += (pLedFrames + iAddIdx + bIndex)->g;
       *piBlue += (pLedFrames + iAddIdx + bIndex)->b;
     }
-    *piRed = *piRed / (bSmoothingSteps + 1);
-    *piGreen = *piGreen / (bSmoothingSteps + 1);
-    *piBlue = *piBlue / (bSmoothingSteps + 1);
+    *piRed = *piRed / (iSmoothingSteps + 1);
+    *piGreen = *piGreen / (iSmoothingSteps + 1);
+    *piBlue = *piBlue / (iSmoothingSteps + 1);
   }
-  if (bSmoothingSteps == 0)
+  if (iSmoothingSteps == 0)
     m_bCamSmoothCurrentMaxStep[bIndex] = 1;
   else if (m_bCamSmoothCurrentMaxStep[bIndex] < m_bCamSmoothMaxFrames)
     m_bCamSmoothCurrentMaxStep[bIndex]++;
-  else if (bSmoothingSteps < m_bCamSmoothCurrentMaxStep[bIndex])
-    m_bCamSmoothCurrentMaxStep[bIndex] = bSmoothingSteps;
+  else if (iSmoothingSteps < m_bCamSmoothCurrentMaxStep[bIndex])
+    m_bCamSmoothCurrentMaxStep[bIndex] = iSmoothingSteps;
 }
 
 void CamProcessor::PostProcessCameraSmoothing(void* pVoidLedFrames, void* pVoidLedsNext, int numLeds) {
@@ -529,17 +442,18 @@ void CamProcessor::PostProcessCameraSmoothing(void* pVoidLedFrames, void* pVoidL
   }
 }
 
-float CamProcessor::camCalcColorsArea(int x1, int y1, int x2, int y2, int x3, int y3) {
-  return abs((x1 * (y2 - y3) + x2 * (y3 - y1) + x3 * (y1 - y2)) / 2.0);
+/* Doubled area of a triangle */
+int CamProcessor::camCalcColorsArea(int x1, int y1, int x2, int y2, int x3, int y3) {
+  return abs(x1 * (y2 - y3) + x2 * (y3 - y1) + x3 * (y1 - y2));
 }
 
-bool CamProcessor::camCalcColorsIsPixelInside(float A, int x1, int y1, int x2, int y2, int x3, int y3, int x4, int y4, int x, int y) {
+bool CamProcessor::camCalcColorsIsPixelInside(int A, int x1, int y1, int x2, int y2, int x3, int y3, int x4, int y4, int x, int y) {
   if (((y >= y4 || y >= y1) && (y <= y3 || y <= y2)) &&
       ((x >= x4 || x >= x3) && (x <= x1 || x <= x2))) {
-    float A1 = camCalcColorsArea(x, y, x1, y1, x2, y2);
-    float A2 = camCalcColorsArea(x, y, x2, y2, x3, y3);
-    float A3 = camCalcColorsArea(x, y, x3, y3, x4, y4);
-    float A4 = camCalcColorsArea(x, y, x1, y1, x4, y4);
+    int A1 = camCalcColorsArea(x, y, x1, y1, x2, y2);
+    int A2 = camCalcColorsArea(x, y, x2, y2, x3, y3);
+    int A3 = camCalcColorsArea(x, y, x3, y3, x4, y4);
+    int A4 = camCalcColorsArea(x, y, x1, y1, x4, y4);
     return (A == A1 + A2 + A3 + A4);
   }
   return false;
@@ -569,17 +483,15 @@ void CamProcessor::camCalcColorsInitFrameVariables() {
   m_iAvrInsideCtr = 0;
   m_bSectors = 1;
   m_bSectorSteps = 1;
-  if (GetCamMode() != LED_MODE_CAM_SINGLE) {
+  if (m_bGeoMode != LED_MODE_CAM_SINGLE) {
     m_bSectorStart = 1;
-    m_bSectors = CAM_SECTOR_COUNT(GetCamDetailLevel());
-    if (GetCamMode() == LED_MODE_CAM_BAR)
-      m_bSectorSteps = GetCamDetailLevel();
+    m_bSectors = CAM_SECTOR_COUNT(m_bGeoLevel);
+    if (m_bGeoMode == LED_MODE_CAM_BAR)
+      m_bSectorSteps = m_bGeoLevel;
   } else {
     m_bSectorStart = 0;
   }
   m_bWhiteMinimumPercent = global::GetCamWhiteMinimumAmount();
-  m_bSectorsMatchCount = 0;
-  memset(m_bSectorsMatch, 0, CAM_MAX_CALC_LEDS_ALL * sizeof(byte));
   m_bColCorRed = global::GetCamColorCorRed();
   m_bColCorGreen = global::GetCamColorCorGreen();
   m_bColCorBlue = global::GetCamColorCorBlue();
@@ -587,119 +499,47 @@ void CamProcessor::camCalcColorsInitFrameVariables() {
   m_bColBlackRemoveTreshold = global::GetCamBlackRemoveThreshold();
   m_bWhiteActivationTreshold = global::GetCamWhiteActivationTreshold();
   m_bWhiteAdaptivePercent = (byte)global::GetCamAdaptiveChangePercent();
-  m_iWhiteAdaptiveChangeDelay = (byte)global::GetCamAdaptiveChangeDelay();
-  m_bBeforeWhiteActivationTreshold = m_bWhiteActivationTreshold - global::GetCamBeforeWhiteActivationTreshold();
+  m_iWhiteAdaptiveChangeDelay = global::GetCamAdaptiveChangeDelay();
+  m_bBeforeWhiteActivationTreshold = (m_bWhiteActivationTreshold > global::GetCamBeforeWhiteActivationTreshold() ? m_bWhiteActivationTreshold - global::GetCamBeforeWhiteActivationTreshold() : 0);
+  m_bCountWhite = (global::GetCamAdaptiveExposurecontrol() == 1 && m_bWhiteActivationTreshold > 0);
   m_bColTresholdHit = false;
   m_bCamAdaptiveGainDown = global::GetCamAdaptiveGainDown();
   m_bCamAdaptiveGainUp = global::GetCamAdaptiveGainUp();
   m_bCamAdaptiveGainMax = global::GetCamAdaptiveGainMax();
-  for (int i = 0; i < MAX_LEDS; i++) {
+  for (int i = 0; i < CAM_MAX_CALC_LEDS_ALL; i++) {
     m_iaBlue[i] = 0;
     m_iaRed[i] = 0;
     m_iaGreen[i] = 0;
+    m_iaPixels[i] = 0;
   }
-  if (m_bColActivationTreshold > 0 && m_pBlackDetected != NULL) {
+  /* Color correction tables, only rebuilt if a factor changed */
+  if (!m_bLutValid || m_bLutFactor[0] != m_bColCorRed || m_bLutFactor[1] != m_bColCorGreen || m_bLutFactor[2] != m_bColCorBlue) {
+    for (int i = 0; i < 256; i++) {
+      int r = (i * m_bColCorRed) / 100, g = (i * m_bColCorGreen) / 100, b = (i * m_bColCorBlue) / 100;
+      m_bLutRed[i] = (r < 255 ? r : 255);
+      m_bLutGreen[i] = (g < 255 ? g : 255);
+      m_bLutBlue[i] = (b < 255 ? b : 255);
+    }
+    m_bLutFactor[0] = m_bColCorRed;
+    m_bLutFactor[1] = m_bColCorGreen;
+    m_bLutFactor[2] = m_bColCorBlue;
+    m_bLutValid = true;
+  }
+  if (m_bColActivationTreshold > 0 && m_bCamBlackThresholdSmoothing > 0 && m_pBlackDetected != NULL) {
     int iBlackDetectedSingleSize = CAM_MAX_CALC_LEDS_ALL / 8;
     memmove((byte*)m_pBlackDetected + iBlackDetectedSingleSize, m_pBlackDetected, m_iBlackDetectedSize - iBlackDetectedSingleSize);
   }
-  m_iCamCurrentJpegBlocks = 0;
-}
-
-void CamProcessor::camCalcColorsProcessPixel(int x, int y, int* piRed, int* piGreen, int* piBlue, int iAvarage) {
-  int* piCamPoints = m_piCamPoints;
-  if (m_bColCorRed != 100) {
-    *piRed = (*piRed * m_bColCorRed) / 100;
-    *piRed = (*piRed < 255 ? (*piRed > 0 ? *piRed : 0) : 255);
-  }
-  if (m_bColCorGreen != 100) {
-    *piGreen = (*piGreen * m_bColCorGreen) / 100;
-    *piGreen = (*piGreen < 255 ? (*piGreen > 0 ? *piGreen : 0) : 255);
-  }
-  if (m_bColCorBlue != 100) {
-    *piBlue = (*piBlue * m_bColCorBlue) / 100;
-    *piBlue = (*piBlue < 255 ? (*piBlue > 0 ? *piBlue : 0) : 255);
-  }
-  if (m_bColBlackRemoveTreshold == 0 ||
-      (*piRed >= m_bColBlackRemoveTreshold || *piGreen >= m_bColBlackRemoveTreshold || *piBlue >= m_bColBlackRemoveTreshold)) {
-    bool bSectorHit = false;
-    int iBitIndex = BitIndexEx(m_bSectorStart, y, x, Getlev1size(), Getlev2size());
-    for (byte n = m_bSectorStart; n < m_bSectors; n += m_bSectorSteps) {
-      if (TestBit(piCamPoints, iBitIndex)) {
-        m_iaRed[n] += *piRed;
-        m_iaGreen[n] += *piGreen;
-        m_iaBlue[n] += *piBlue;
-        m_pshPixels[n]++;
-        if (bSectorHit) break;
-        bSectorHit = true;
-        if (global::GetCamAdaptiveExposurecontrol() == 1 && m_bWhiteActivationTreshold > 0 &&
-            (*piRed >= m_bWhiteActivationTreshold || *piGreen >= m_bWhiteActivationTreshold || *piBlue >= m_bWhiteActivationTreshold))
-          m_iWhitePixels++;
-      }
-      iBitIndex += Getlev1size();
-    }
-    m_iTotalPixels++;
-    m_iAvrInsideCtr += iAvarage;
-  } else {
-    m_iBlackPixels++;
-    if (GetCamMode() != LED_MODE_CAM_SINGLE) {
-      int iBitIndex = BitIndexEx(0, y, x, Getlev1size(), Getlev2size());
-      for (int n = m_bSectorStart; n < m_bSectors; n += m_bSectorSteps) {
-        if (TestBit(piCamPoints, iBitIndex)) {
-          m_pshBlackPixels[n]++;
-          break;
-        }
-        iBitIndex += Getlev1size();
-      }
-    }
-  }
-}
-
-void CamProcessor::camCalcColorsFromCamPoints(uint8_t* uiData, int iFormat) {
-  uint8_t hb, lb;
-  int iBlue, iRed, iGreen, iAvarage;
-  camCalcColorsInitFrameVariables();
-  for (int v = 0; v < m_frameHeight; v++) {
-    for (int h = 0; h < m_frameWidth; h++) {
-      if (iFormat == PIXFORMAT_RGB565) {
-        hb = *uiData++;
-        lb = *uiData++;
-        iRed = (hb & 0xF8);
-        iGreen = ((hb & 0x07) << 5 | (lb & 0xE0) >> 3);
-        iBlue = (lb & 0x1F) << 3;
-      } else {
-        iBlue = *uiData++;
-        iGreen = *uiData++;
-        iRed = *uiData++;
-      }
-      iAvarage = iRed + iGreen + iBlue;
-      if ((v >= GetTopFirstLine() && v <= GetBottomLastLine() && h >= GetLeftFirstPixel() && h <= GetRightLastPixel()) &&
-          (!GetInnerRectangle() || !(v >= GetInnerTopLastLine() && v <= GetInnerBottomFirstLine() && h >= GetInnerLeftLastPixel() && h <= GetInnerRightFirstPixel())))
-        camCalcColorsProcessPixel(h, v, &iRed, &iGreen, &iBlue, iAvarage);
-      else {
-        m_iSkipPixels++;
-        m_iAvrOutsideCtr += iAvarage;
-      }
-    }
-  }
-  camCalcColorsFinishFrameVariables();
 }
 
 void CamProcessor::camCalcColorsFinishFrameVariables() {
   CRGB* pCamleds = (CRGB*)m_pVoidCamleds;
   rectanglepoints* rectAreas = m_pRectAreas;
   if (!pCamleds || !rectAreas) return;
-  if (m_bCamCalcJpegBlocks) {
-    if (m_pCamPixelsInJpegBlocks == NULL) {
-      m_pCamPixelsInJpegBlocks = (byte*)_malloc_psram(m_iCamCurrentJpegBlocks);
-      if (m_pCamPixelsInJpegBlocks) memset(m_pCamPixelsInJpegBlocks, 0, m_iCamCurrentJpegBlocks);
-    } else
-      m_bCamCalcJpegBlocks = false;
-  }
-  if (GetCamMode() == LED_MODE_CAM_SINGLE) {
-    if (m_pshPixels[0] > 0 && m_pshPixels[0] >= rectAreas[0].shPixelMinCount) {
-      pCamleds[0].r = (uint8_t)(m_iaRed[0] / m_pshPixels[0]);
-      pCamleds[0].g = (uint8_t)(m_iaGreen[0] / m_pshPixels[0]);
-      pCamleds[0].b = (uint8_t)(m_iaBlue[0] / m_pshPixels[0]);
+  if (m_bGeoMode == LED_MODE_CAM_SINGLE) {
+    if (m_iaPixels[0] > 0 && m_iaPixels[0] >= rectAreas[0].shPixelMinCount) {
+      pCamleds[0].r = (uint8_t)(m_iaRed[0] / m_iaPixels[0]);
+      pCamleds[0].g = (uint8_t)(m_iaGreen[0] / m_iaPixels[0]);
+      pCamleds[0].b = (uint8_t)(m_iaBlue[0] / m_iaPixels[0]);
     } else {
       pCamleds[0].r = 0;
       pCamleds[0].g = 0;
@@ -707,10 +547,10 @@ void CamProcessor::camCalcColorsFinishFrameVariables() {
     }
   } else {
     for (byte i = m_bSectorStart; i < m_bSectors; i += m_bSectorSteps) {
-      if (m_pshPixels[i] > 0 && m_pshPixels[i] >= rectAreas[i].shPixelMinCount) {
-        pCamleds[i].r = (uint8_t)(m_iaRed[i] / m_pshPixels[i]);
-        pCamleds[i].g = (uint8_t)(m_iaGreen[i] / m_pshPixels[i]);
-        pCamleds[i].b = (uint8_t)(m_iaBlue[i] / m_pshPixels[i]);
+      if (m_iaPixels[i] > 0 && m_iaPixels[i] >= rectAreas[i].shPixelMinCount) {
+        pCamleds[i].r = (uint8_t)(m_iaRed[i] / m_iaPixels[i]);
+        pCamleds[i].g = (uint8_t)(m_iaGreen[i] / m_iaPixels[i]);
+        pCamleds[i].b = (uint8_t)(m_iaBlue[i] / m_iaPixels[i]);
       } else {
         pCamleds[i].r = 0;
         pCamleds[i].g = 0;
@@ -721,45 +561,11 @@ void CamProcessor::camCalcColorsFinishFrameVariables() {
   m_iAvrOutside = (m_iSkipPixels > 0 ? m_iAvrOutsideCtr / (m_iSkipPixels * 3) : 0);
   m_iAvrInside = (m_iTotalPixels > 0 ? m_iAvrInsideCtr / (m_iTotalPixels * 3) : 0);
   if (global::GetCamAdaptiveExposurecontrol() == 1) {
-    byte bDetailSectors = (GetCamDetailLevel() * 4);
     for (byte i = m_bSectorStart; i < m_bSectors; i += m_bSectorSteps) {
       if (pCamleds[i].r >= m_bWhiteActivationTreshold || pCamleds[i].g >= m_bWhiteActivationTreshold || pCamleds[i].b >= m_bWhiteActivationTreshold)
         m_iWhiteSectors++;
       else if (pCamleds[i].r < m_bBeforeWhiteActivationTreshold && pCamleds[i].g < m_bBeforeWhiteActivationTreshold && pCamleds[i].b < m_bBeforeWhiteActivationTreshold)
         m_iBelowWhiteSectors++;
-    }
-    if (global::GetCamAecValue() > global::m_iCamAecMaxValue)
-      global::SetCamAecValue(global::m_iCamAecMaxValue, false);
-    else if (global::GetCamAecValue() < global::m_iCamAecMinValue)
-      global::SetCamAecValue(global::m_iCamAecMinValue, false);
-    else {
-      int iWhitePixelsPercent = (m_iTotalPixels > 0 ? (m_iWhitePixels * 100) / m_iTotalPixels : 0);
-      int iNewAecDiffValue = (global::m_iCamAecValue * m_bWhiteAdaptivePercent) / 100;
-      if (m_iTotalPixels > 0 && m_bWhiteMinimumPercent > 0 && iWhitePixelsPercent >= m_bWhiteMinimumPercent) {
-        int iNewAecValue = global::m_iCamAecValue - (iNewAecDiffValue * iWhitePixelsPercent / m_bWhiteMinimumPercent);
-        iNewAecValue = (iNewAecValue > global::m_iCamAecMinValue ? iNewAecValue : global::m_iCamAecMinValue);
-        if (global::GetCamAdaptiveGaincontrol() == 1 && global::m_iCamAecValue <= global::m_iCamAecMinValue &&
-            (GetGainLastUpdateUp() + m_iWhiteAdaptiveChangeDelay) < millis() && global::m_iCamAgcGain > CAM_ADPT_GAIN_MIN) {
-          global::SetCamAgcGain(--global::m_iCamAgcGain, false);
-          global::SetCamAecValue(global::m_iCamAecMaxValue, false);
-          SetAdptLastUpdate();
-          SetGainLastUpdateDown();
-        } else if (iNewAecValue < global::m_iCamAecValue && iNewAecValue >= global::m_iCamAecMinValue) {
-          global::SetCamAecValue(iNewAecValue, false);
-          SetAdptLastUpdate();
-        }
-      } else if (m_iBelowWhiteSectors >= bDetailSectors && (GetAdptLastUpdate() + m_iWhiteAdaptiveChangeDelay) < millis()) {
-        int iNewAecValue = global::m_iCamAecValue + iNewAecDiffValue;
-        iNewAecValue = (iNewAecValue < global::m_iCamAecMaxValue ? iNewAecValue : global::m_iCamAecMaxValue);
-        if (global::GetCamAdaptiveGaincontrol() == 1 && global::m_iCamAecValue >= global::m_iCamAecMaxValue &&
-            (GetGainLastUpdateDown() + m_iWhiteAdaptiveChangeDelay) < millis() && global::m_iCamAgcGain < m_bCamAdaptiveGainMax) {
-          global::SetCamAgcGain(++global::m_iCamAgcGain, false);
-          global::SetCamAecValue(global::m_iCamAecMaxValue / 2, false);
-          SetGainLastUpdateUp();
-        } else if (iNewAecValue > global::m_iCamAecValue && iNewAecValue <= global::m_iCamAecMaxValue) {
-          global::SetCamAecValue(iNewAecValue, false);
-        }
-      }
     }
   }
   if (m_bColActivationTreshold > 0) {
@@ -769,7 +575,7 @@ void CamProcessor::camCalcColorsFinishFrameVariables() {
         m_bColTresholdHit = true;
         m_iBlackSectors++;
       }
-      if (m_pBlackDetected != NULL) {
+      if (m_pBlackDetected != NULL && m_bCamBlackThresholdSmoothing > 0) {
         if (m_bColTresholdHit) {
           SetBit(m_pBlackDetected, BitIndex(1, i, CAM_MAX_CALC_LEDS_ALL));
           if (!TestBit(m_pBlackDetected, i)) {
@@ -805,44 +611,94 @@ void CamProcessor::camCalcColorsFinishFrameVariables() {
     IncrementBlackFrames();
 }
 
-int* CamProcessor::camCalcCamPointAreas(int frameWidth, int frameHeight) {
-  int iDetailLevel = CAM_SECTOR_COUNT(m_bCamDetailLevel);
-  int iArraySize = (iDetailLevel * frameHeight * frameWidth) / 8;
-  int* piCamPoints = (int*)_malloc_psram(iArraySize);
-  m_lev1size = frameWidth * frameHeight;
-  m_lev2size = frameWidth;
-  if (piCamPoints == NULL) return NULL;
-  for (int n = 0; n < iDetailLevel; n++) {
-    for (int v = 0; v < frameHeight; v++) {
-      for (int h = 0; h < frameWidth; h++)
-        ClearBit(piCamPoints, BitIndexEx(n, v, h, m_lev1size, m_lev2size));
+/* Adaptive exposure and gain: writes to the sensor take some milliseconds,
+   TaskCam calls this after the LED data has been handed over. */
+void CamProcessor::camApplyExposure() {
+  if (global::GetCamAdaptiveExposurecontrol() == 1) {
+    int iSectors = 0;
+    for (int i = m_bSectorStart; i < m_bSectors; i += m_bSectorSteps)
+      iSectors++;
+    if (global::GetCamAecValue() > global::m_iCamAecMaxValue)
+      global::SetCamAecValue(global::m_iCamAecMaxValue, false);
+    else if (global::GetCamAecValue() < global::m_iCamAecMinValue)
+      global::SetCamAecValue(global::m_iCamAecMinValue, false);
+    else {
+      int iWhitePixelsPercent = (m_iTotalPixels > 0 ? (m_iWhitePixels * 100) / m_iTotalPixels : 0);
+      int iNewAecDiffValue = (global::m_iCamAecValue * m_bWhiteAdaptivePercent) / 100;
+      if (iNewAecDiffValue < 1) iNewAecDiffValue = 1; /* do not get stuck at low values */
+      if (m_iTotalPixels > 0 && m_bWhiteMinimumPercent > 0 && iWhitePixelsPercent >= m_bWhiteMinimumPercent) {
+        int iNewAecValue = global::m_iCamAecValue - (iNewAecDiffValue * iWhitePixelsPercent / m_bWhiteMinimumPercent);
+        iNewAecValue = (iNewAecValue > global::m_iCamAecMinValue ? iNewAecValue : global::m_iCamAecMinValue);
+        if (global::GetCamAdaptiveGaincontrol() == 1 && global::m_iCamAecValue <= global::m_iCamAecMinValue &&
+            (GetGainLastUpdateUp() + m_iWhiteAdaptiveChangeDelay) < millis() && global::m_iCamAgcGain > CAM_ADPT_GAIN_MIN) {
+          global::SetCamAgcGain(--global::m_iCamAgcGain, false);
+          global::SetCamAecValue(global::m_iCamAecMaxValue, false);
+          SetAdptLastUpdate();
+          SetGainLastUpdateDown();
+        } else if (iNewAecValue < global::m_iCamAecValue && iNewAecValue >= global::m_iCamAecMinValue) {
+          global::SetCamAecValue(iNewAecValue, false);
+          SetAdptLastUpdate();
+        }
+      } else if (m_iBelowWhiteSectors >= iSectors && (GetAdptLastUpdate() + m_iWhiteAdaptiveChangeDelay) < millis()) {
+        int iNewAecValue = global::m_iCamAecValue + iNewAecDiffValue;
+        iNewAecValue = (iNewAecValue < global::m_iCamAecMaxValue ? iNewAecValue : global::m_iCamAecMaxValue);
+        if (global::GetCamAdaptiveGaincontrol() == 1 && global::m_iCamAecValue >= global::m_iCamAecMaxValue &&
+            (GetGainLastUpdateDown() + m_iWhiteAdaptiveChangeDelay) < millis() && global::m_iCamAgcGain < m_bCamAdaptiveGainMax) {
+          global::SetCamAgcGain(++global::m_iCamAgcGain, false);
+          global::SetCamAecValue(global::m_iCamAecMaxValue / 2, false);
+          SetGainLastUpdateUp();
+        } else if (iNewAecValue > global::m_iCamAecValue && iNewAecValue <= global::m_iCamAecMaxValue) {
+          global::SetCamAecValue(iNewAecValue, false);
+        }
+      }
     }
   }
-  m_MainRectArea.topleft.x = (short)((frameWidth * m_aCameraPoint[POINT_TOP_LEFT].x) / 100);
-  m_MainRectArea.topleft.y = (short)((frameHeight * m_aCameraPoint[POINT_TOP_LEFT].y) / 100);
-  m_MainRectArea.topright.x = (short)((frameWidth * m_aCameraPoint[POINT_TOP_RIGHT].x) / 100);
-  m_MainRectArea.topright.y = (short)((frameHeight * m_aCameraPoint[POINT_TOP_RIGHT].y) / 100);
-  m_MainRectArea.bottomleft.x = (short)((frameWidth * m_aCameraPoint[POINT_BOTTOM_LEFT].x) / 100);
-  m_MainRectArea.bottomleft.y = (short)((frameHeight * m_aCameraPoint[POINT_BOTTOM_LEFT].y) / 100);
-  m_MainRectArea.bottomright.x = (short)((frameWidth * m_aCameraPoint[POINT_BOTTOM_RIGHT].x) / 100);
-  m_MainRectArea.bottomright.y = (short)((frameHeight * m_aCameraPoint[POINT_BOTTOM_RIGHT].y) / 100);
+}
+
+/* Builds the sector geometry. Only called by TaskCam: it works on a snapshot of the settings
+   and publishes the result in one step. Other tasks read it between GeoLock and GeoUnlock. */
+bool CamProcessor::camCalcCamPointAreas(int frameWidth, int frameHeight) {
+  const byte bMode = m_bCamMode;
+  const byte bLevel = m_bCamDetailLevel;
+  const float flInnerHori = m_flCamInnerHori;
+  const float flInnerVert = m_flCamInnerVert;
+  const int iBaseTop = 1, iBaseRight = bLevel + 1, iBaseBottom = bLevel * 2 + 1, iBaseLeft = bLevel * 3 + 1;
+  campoint aPoint[5];
+  memcpy(aPoint, m_aCameraPoint, sizeof(aPoint));
+  int iDetailLevel = CAM_SECTOR_COUNT(bLevel);
+
+  /* Two bytes per pixel: the (up to) two sectors a pixel belongs to */
+  size_t stTable = (size_t)frameWidth * frameHeight * 2;
+  uint8_t* pTable = (uint8_t*)(stTable <= CAM_TABLE_INTERNAL_MAX ? heap_caps_malloc(stTable, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) : NULL);
+  if (pTable == NULL) pTable = (uint8_t*)_malloc_psram(stTable);
+  rectanglepoints* rectAreas = (rectanglepoints*)_malloc_psram(iDetailLevel * sizeof(rectanglepoints));
+  if (pTable == NULL || rectAreas == NULL) {
+    if (pTable) free(pTable);
+    if (rectAreas) free(rectAreas);
+    return false;
+  }
+  memset(pTable, CAM_SECTOR_OUTSIDE, stTable);
+  memset(rectAreas, 0, iDetailLevel * sizeof(rectanglepoints));
+  m_MainRectArea.topleft.x = (short)((frameWidth * aPoint[POINT_TOP_LEFT].x) / 100);
+  m_MainRectArea.topleft.y = (short)((frameHeight * aPoint[POINT_TOP_LEFT].y) / 100);
+  m_MainRectArea.topright.x = (short)((frameWidth * aPoint[POINT_TOP_RIGHT].x) / 100);
+  m_MainRectArea.topright.y = (short)((frameHeight * aPoint[POINT_TOP_RIGHT].y) / 100);
+  m_MainRectArea.bottomleft.x = (short)((frameWidth * aPoint[POINT_BOTTOM_LEFT].x) / 100);
+  m_MainRectArea.bottomleft.y = (short)((frameHeight * aPoint[POINT_BOTTOM_LEFT].y) / 100);
+  m_MainRectArea.bottomright.x = (short)((frameWidth * aPoint[POINT_BOTTOM_RIGHT].x) / 100);
+  m_MainRectArea.bottomright.y = (short)((frameHeight * aPoint[POINT_BOTTOM_RIGHT].y) / 100);
   int topWidth = m_MainRectArea.topright.x - m_MainRectArea.topleft.x;
   int bottomWidth = m_MainRectArea.bottomright.x - m_MainRectArea.bottomleft.x;
   int leftHeight = m_MainRectArea.bottomleft.y - m_MainRectArea.topleft.y;
   int rightHeight = m_MainRectArea.bottomright.y - m_MainRectArea.topright.y;
-  m_MainInnerRectArea.topleft.x = (short)(m_MainRectArea.topleft.x + (float(topWidth * (m_flCamInnerHori * 2))));
-  m_MainInnerRectArea.topleft.y = (short)(m_MainRectArea.topleft.y + (float(leftHeight * (m_flCamInnerVert * 2))));
-  m_MainInnerRectArea.topright.x = (short)(m_MainRectArea.topright.x - (float(topWidth * (m_flCamInnerHori * 2))));
-  m_MainInnerRectArea.topright.y = (short)(m_MainRectArea.topright.y + (float(rightHeight * (m_flCamInnerVert * 2))));
-  m_MainInnerRectArea.bottomleft.x = (short)(m_MainRectArea.bottomleft.x + (float(bottomWidth * (m_flCamInnerHori * 2))));
-  m_MainInnerRectArea.bottomleft.y = (short)(m_MainRectArea.bottomleft.y - (float(leftHeight * (m_flCamInnerVert * 2))));
-  m_MainInnerRectArea.bottomright.x = (short)(m_MainRectArea.bottomright.x - (float(bottomWidth * (m_flCamInnerHori * 2))));
-  m_MainInnerRectArea.bottomright.y = (short)(m_MainRectArea.bottomright.y - (float(rightHeight * (m_flCamInnerVert * 2))));
-  rectanglepoints* pNewRect = (rectanglepoints*)_malloc_psram(iDetailLevel * sizeof(rectanglepoints));
-  if (!pNewRect) return piCamPoints;
-  if (m_pRectAreas) free(m_pRectAreas);
-  m_pRectAreas = pNewRect;
-  rectanglepoints* rectAreas = m_pRectAreas;
+  m_MainInnerRectArea.topleft.x = (short)(m_MainRectArea.topleft.x + (float(topWidth * (flInnerHori * 2))));
+  m_MainInnerRectArea.topleft.y = (short)(m_MainRectArea.topleft.y + (float(leftHeight * (flInnerVert * 2))));
+  m_MainInnerRectArea.topright.x = (short)(m_MainRectArea.topright.x - (float(topWidth * (flInnerHori * 2))));
+  m_MainInnerRectArea.topright.y = (short)(m_MainRectArea.topright.y + (float(rightHeight * (flInnerVert * 2))));
+  m_MainInnerRectArea.bottomleft.x = (short)(m_MainRectArea.bottomleft.x + (float(bottomWidth * (flInnerHori * 2))));
+  m_MainInnerRectArea.bottomleft.y = (short)(m_MainRectArea.bottomleft.y - (float(leftHeight * (flInnerVert * 2))));
+  m_MainInnerRectArea.bottomright.x = (short)(m_MainRectArea.bottomright.x - (float(bottomWidth * (flInnerHori * 2))));
+  m_MainInnerRectArea.bottomright.y = (short)(m_MainRectArea.bottomright.y - (float(rightHeight * (flInnerVert * 2))));
   rectAreas[LEDSINGLECOLOR].topleft.x = m_MainRectArea.topleft.x;
   rectAreas[LEDSINGLECOLOR].topleft.y = m_MainRectArea.topleft.y;
   rectAreas[LEDSINGLECOLOR].topright.x = m_MainRectArea.topright.x;
@@ -851,18 +707,18 @@ int* CamProcessor::camCalcCamPointAreas(int frameWidth, int frameHeight) {
   rectAreas[LEDSINGLECOLOR].bottomleft.y = m_MainRectArea.bottomleft.y;
   rectAreas[LEDSINGLECOLOR].bottomright.x = m_MainRectArea.bottomright.x;
   rectAreas[LEDSINGLECOLOR].bottomright.y = m_MainRectArea.bottomright.y;
-  if (GetCamMode() != LED_MODE_CAM_SINGLE) {
+  if (bMode != LED_MODE_CAM_SINGLE) {
     float flCalcHoriTop = 0, flCalcHoriBottom = 0, flCalcVertLeft = 0, flCalcVertRight = 0;
     float topWidthDetail = 0, bottomWidthDetail = 0, leftHeightDetail = 0, rightHeightDetail = 0;
     int detailAddBegin = 0, detailAddEnd = 0;
     int iVertDiffLeft = 0, iVertDiffRight = 0, iVertDiffTop = 0, iVertDiffBottom = 0;
-    int calcsteps = (GetCamMode() == LED_MODE_CAM_DETAIL ? m_bCamDetailLevel : 1);
+    int calcsteps = (bMode == LED_MODE_CAM_DETAIL ? bLevel : 1);
     for (int iStep = 0; iStep < calcsteps; iStep++) {
       int iCalcMulti = 100 / calcsteps;
       int iCalcStep = (iStep * iCalcMulti);
       int iCalcStepRev = ((calcsteps - iStep) * iCalcMulti);
-      int iLedIndex = m_bCamDetailLeft + iStep;
-      flCalcVertLeft = (leftHeight + (leftHeight / calcsteps) > rightHeight ? m_flCamInnerVert : ((float)(1.0f - (float)(rightHeight - leftHeight) / (float)(rightHeight)) * m_flCamInnerVert));
+      int iLedIndex = iBaseLeft + iStep;
+      flCalcVertLeft = (leftHeight + (leftHeight / calcsteps) > rightHeight ? flInnerVert : ((float)(1.0f - (float)(rightHeight - leftHeight) / (float)(rightHeight)) * flInnerVert));
       rectAreas[iLedIndex].topleft.x = m_MainRectArea.topleft.x;
       rectAreas[iLedIndex].topleft.y = m_MainRectArea.topleft.y;
       rectAreas[iLedIndex].bottomleft.x = m_MainRectArea.bottomleft.x;
@@ -896,8 +752,8 @@ int* CamProcessor::camCalcCamPointAreas(int frameWidth, int frameHeight) {
         rectAreas[iLedIndex].bottomleft.y = rectAreas[iLedIndex].topleft.y + (short)leftHeightDetail;
         rectAreas[iLedIndex].bottomright.y = rectAreas[iLedIndex].topright.y + (short)rightHeightDetail;
       }
-      iLedIndex = m_bCamDetailRight + iStep;
-      flCalcVertRight = (rightHeight + (rightHeight / calcsteps) > leftHeight ? m_flCamInnerVert : ((float)(1.0f - (float)(leftHeight - rightHeight) / (float)(leftHeight)) * m_flCamInnerVert));
+      iLedIndex = iBaseRight + iStep;
+      flCalcVertRight = (rightHeight + (rightHeight / calcsteps) > leftHeight ? flInnerVert : ((float)(1.0f - (float)(leftHeight - rightHeight) / (float)(leftHeight)) * flInnerVert));
       rectAreas[iLedIndex].topright.x = m_MainRectArea.topright.x;
       rectAreas[iLedIndex].topright.y = m_MainRectArea.topright.y;
       rectAreas[iLedIndex].bottomright.x = m_MainRectArea.bottomright.x;
@@ -931,8 +787,8 @@ int* CamProcessor::camCalcCamPointAreas(int frameWidth, int frameHeight) {
         rectAreas[iLedIndex].bottomleft.y = rectAreas[iLedIndex].topleft.y + (short)leftHeightDetail;
         rectAreas[iLedIndex].bottomright.y = rectAreas[iLedIndex].topright.y + (short)rightHeightDetail;
       }
-      iLedIndex = m_bCamDetailTop + iStep;
-      flCalcHoriTop = (topWidth + (topWidth / calcsteps) > bottomWidth ? m_flCamInnerHori : ((float)(1.0f - (float)(bottomWidth - topWidth) / (float)(bottomWidth)) * m_flCamInnerHori));
+      iLedIndex = iBaseTop + iStep;
+      flCalcHoriTop = (topWidth + (topWidth / calcsteps) > bottomWidth ? flInnerHori : ((float)(1.0f - (float)(bottomWidth - topWidth) / (float)(bottomWidth)) * flInnerHori));
       rectAreas[iLedIndex].topleft.x = m_MainRectArea.topleft.x;
       rectAreas[iLedIndex].topleft.y = m_MainRectArea.topleft.y;
       rectAreas[iLedIndex].topright.x = m_MainRectArea.topright.x;
@@ -959,8 +815,8 @@ int* CamProcessor::camCalcCamPointAreas(int frameWidth, int frameHeight) {
         rectAreas[iLedIndex].bottomleft.y += (iVertDiffBottom * iCalcStep) / 100;
         rectAreas[iLedIndex].bottomright.y -= (iVertDiffBottom * iCalcStepRev) / 100;
       }
-      iLedIndex = m_bCamDetailBottom + iStep;
-      flCalcHoriBottom = (bottomWidth + (bottomWidth / calcsteps) > topWidth ? m_flCamInnerHori : ((float)(1.0f - (float)(topWidth - bottomWidth) / (float)(topWidth)) * m_flCamInnerHori));
+      iLedIndex = iBaseBottom + iStep;
+      flCalcHoriBottom = (bottomWidth + (bottomWidth / calcsteps) > topWidth ? flInnerHori : ((float)(1.0f - (float)(topWidth - bottomWidth) / (float)(topWidth)) * flInnerHori));
       rectAreas[iLedIndex].bottomleft.x = m_MainRectArea.bottomleft.x;
       rectAreas[iLedIndex].bottomleft.y = m_MainRectArea.bottomleft.y;
       rectAreas[iLedIndex].bottomright.x = m_MainRectArea.bottomright.x;
@@ -990,49 +846,84 @@ int* CamProcessor::camCalcCamPointAreas(int frameWidth, int frameHeight) {
     }
   }
   int iLoop = 1, iStep = 1;
-  if (GetCamMode() == LED_MODE_CAM_BAR) {
-    iLoop = CAM_SECTOR_COUNT(m_bCamDetailLevel);
-    iStep = GetCamDetailLevel();
-  } else if (GetCamMode() == LED_MODE_CAM_DETAIL) {
-    iLoop = CAM_SECTOR_COUNT(m_bCamDetailLevel);
+  if (bMode == LED_MODE_CAM_BAR) {
+    iLoop = iDetailLevel;
+    iStep = bLevel;
+  } else if (bMode == LED_MODE_CAM_DETAIL) {
+    iLoop = iDetailLevel;
   }
-  for (int i = 0; i < iLoop; i += (GetCamMode() != LED_MODE_CAM_SINGLE && i == LEDSINGLECOLOR ? 1 : iStep)) {
-    int iPixelsTrue = 0;
-    float A = camCalcColorsArea(rectAreas[i].topright.x, rectAreas[i].topright.y, rectAreas[i].bottomright.x, rectAreas[i].bottomright.y, rectAreas[i].bottomleft.x, rectAreas[i].bottomleft.y) +
-              camCalcColorsArea(rectAreas[i].topright.x, rectAreas[i].topright.y, rectAreas[i].topleft.x, rectAreas[i].topleft.y, rectAreas[i].bottomleft.x, rectAreas[i].bottomleft.y);
-    for (int v = 0; v < frameHeight; v++) {
-      for (int h = 0; h < frameWidth; h++) {
-        if (camCalcColorsIsPixelInside(A, rectAreas[i].topright.x, rectAreas[i].topright.y, rectAreas[i].bottomright.x, rectAreas[i].bottomright.y, rectAreas[i].bottomleft.x, rectAreas[i].bottomleft.y, rectAreas[i].topleft.x, rectAreas[i].topleft.y, h, v)) {
-          SetBit(piCamPoints, BitIndexEx(i, v, h, m_lev1size, m_lev2size));
-          iPixelsTrue++;
-        }
-      }
-    }
-    if (i == LEDSINGLECOLOR && m_MainInnerRectArea.topleft.x != -1) {
-      float Ainner = camCalcColorsArea(m_MainInnerRectArea.topright.x, m_MainInnerRectArea.topright.y, m_MainInnerRectArea.bottomright.x, m_MainInnerRectArea.bottomright.y, m_MainInnerRectArea.bottomleft.x, m_MainInnerRectArea.bottomleft.y) +
-                     camCalcColorsArea(m_MainInnerRectArea.topright.x, m_MainInnerRectArea.topright.y, m_MainInnerRectArea.topleft.x, m_MainInnerRectArea.topleft.y, m_MainInnerRectArea.bottomleft.x, m_MainInnerRectArea.bottomleft.y);
-      for (int v = 0; v < frameHeight; v++) {
-        for (int h = 0; h < frameWidth; h++) {
-          if (camCalcColorsIsPixelInside(Ainner, m_MainInnerRectArea.topright.x, m_MainInnerRectArea.topright.y, m_MainInnerRectArea.bottomright.x, m_MainInnerRectArea.bottomright.y, m_MainInnerRectArea.bottomleft.x, m_MainInnerRectArea.bottomleft.y, m_MainInnerRectArea.topleft.x, m_MainInnerRectArea.topleft.y, h, v)) {
-            ClearBit(piCamPoints, BitIndexEx(i, v, h, m_lev1size, m_lev2size));
-            iPixelsTrue--;
-          }
-        }
-      }
-    }
-    rectAreas[i].shPixelCount = (short)(iPixelsTrue & 0xffff);
-    rectAreas[i].shPixelMinCount = (short)((rectAreas[i].shPixelCount * global::GetCamMinPixelAmount()) / 100) & 0xffff;
+  for (int i = 0; i < iLoop; i += (bMode != LED_MODE_CAM_SINGLE && i == LEDSINGLECOLOR ? 1 : iStep)) {
+    int iPixelsTrue = camMarkArea(pTable, frameWidth, frameHeight, &rectAreas[i], i, (i == LEDSINGLECOLOR ? CAM_MARK_MAIN : CAM_MARK_SECTOR), bMode);
+    if (i == LEDSINGLECOLOR && m_MainInnerRectArea.topleft.x != -1)
+      iPixelsTrue -= camMarkArea(pTable, frameWidth, frameHeight, &m_MainInnerRectArea, i, CAM_MARK_INNER, bMode);
+    rectAreas[i].shPixelCount = iPixelsTrue;
+    rectAreas[i].shPixelMinCount = (iPixelsTrue * global::GetCamMinPixelAmount()) / 100;
   }
+
+  camGeoLock();
+  uint8_t* pOldTable = m_pGeoTable;
+  rectanglepoints* pOldRect = m_pRectAreas;
+  m_pGeoTable = pTable;
+  m_pRectAreas = rectAreas;
+  m_iGeoWidth = frameWidth;
+  m_iGeoHeight = frameHeight;
+  m_bGeoMode = bMode;
+  m_bGeoLevel = bLevel;
   camCalcColorsInitGlobalVariables();
-  if (m_piCamPoints) free(m_piCamPoints);
-  m_piCamPoints = piCamPoints;
-  return m_piCamPoints;
+  camGeoUnlock();
+  if (pOldTable) free(pOldTable);
+  if (pOldRect) free(pOldRect);
+  return true;
+}
+
+/* Marks the pixels of one area in the sector table and returns their count */
+int CamProcessor::camMarkArea(uint8_t* pTable, int frameWidth, int frameHeight, const rectanglepoints* a, int iSector, byte bMark, byte bMode) {
+  int iPixels = 0;
+  int A = camCalcColorsArea(a->topright.x, a->topright.y, a->bottomright.x, a->bottomright.y, a->bottomleft.x, a->bottomleft.y) +
+          camCalcColorsArea(a->topright.x, a->topright.y, a->topleft.x, a->topleft.y, a->bottomleft.x, a->bottomleft.y);
+  /* Only the bounding box can contain pixels of the area */
+  int x1 = min(min(a->topleft.x, a->topright.x), min(a->bottomleft.x, a->bottomright.x));
+  int x2 = max(max(a->topleft.x, a->topright.x), max(a->bottomleft.x, a->bottomright.x));
+  int y1 = min(min(a->topleft.y, a->topright.y), min(a->bottomleft.y, a->bottomright.y));
+  int y2 = max(max(a->topleft.y, a->topright.y), max(a->bottomleft.y, a->bottomright.y));
+  if (x1 < 0) x1 = 0;
+  if (y1 < 0) y1 = 0;
+  if (x2 > frameWidth - 1) x2 = frameWidth - 1;
+  if (y2 > frameHeight - 1) y2 = frameHeight - 1;
+  for (int v = y1; v <= y2; v++) {
+    for (int h = x1; h <= x2; h++) {
+      if (!camCalcColorsIsPixelInside(A, a->topright.x, a->topright.y, a->bottomright.x, a->bottomright.y, a->bottomleft.x, a->bottomleft.y, a->topleft.x, a->topleft.y, h, v))
+        continue;
+      iPixels++;
+      uint8_t* sec = pTable + (v * frameWidth + h) * 2;
+      if (bMark == CAM_MARK_MAIN) {
+        sec[0] = (bMode == LED_MODE_CAM_SINGLE ? LEDSINGLECOLOR : CAM_SECTOR_NONE);
+        sec[1] = CAM_SECTOR_NONE;
+      } else if (bMark == CAM_MARK_INNER) {
+        sec[0] = CAM_SECTOR_OUTSIDE;
+      } else if (sec[0] == CAM_SECTOR_NONE) {
+        sec[0] = iSector;
+      } else if (sec[0] != CAM_SECTOR_OUTSIDE && sec[1] == CAM_SECTOR_NONE) {
+        sec[1] = iSector;
+      }
+    }
+  }
+  return iPixels;
+}
+
+bool CamProcessor::camGeoLock() {
+  return xSemaphoreTake(m_geo_mutex, portMAX_DELAY);
+}
+
+void CamProcessor::camGeoUnlock() {
+  xSemaphoreGive(m_geo_mutex);
 }
 
 #if defined(ESP32)
 /* Cam task: capture loop and task lifecycle (CamTask_Start/Delete).
    Implemented here so builds that do not compile camtask.cpp (e.g. USBFlasher sketch copy) still link. */
 #include "camtask.h"
+#include "camdetect.h"
 #include "ledhelper.h"
 #include "src/esp32cam/esp32cam.h"
 #include "sensor.h"
@@ -1051,8 +942,6 @@ static unsigned long s_nTimeFPSCheck = 0;
 
 /* Static buffers for TaskCamCode to avoid ~1.8KB stack usage (stack canary overflow) */
 static CRGB s_camleds[MAX_LEDS];
-static short s_shoutPixels[MAX_LEDS];
-static short s_shblackPixels[MAX_LEDS];
 
 void CamTask_Start(void) {
   if (handleTaskCam == NULL) {
@@ -1085,7 +974,6 @@ static void TaskCamCode(void* pvParameters) {
 
   int iFinalWidth = 0;
   int iFinalHeight = 0;
-  int iAllPixels = 0;
   byte bFailedFrames = 0;
   byte bFailedFramesCtr = 0;
   bool bFrameFailed = false;
@@ -1097,19 +985,22 @@ static void TaskCamCode(void* pvParameters) {
     memset(s_camleds, 0, MAX_LEDS * sizeof(struct CRGB));
 
     global::m_pCamProcessor->SetSectorOutputBuffer((void*)s_camleds);
-    global::m_pCamProcessor->SetPshPixels(s_shoutPixels);
-    global::m_pCamProcessor->SetPshBlackPixels(s_shblackPixels);
 
     while (pLedHelper != NULL && pLedHelper->GetLedMode() == LED_MODE_CAM) {
       while (WiFi.status() != WL_CONNECTED) {
         _DBGPRINTF_ULTRA(PSTR("TaskCamCode: Error, WiFi DISCONNECTED - wait 1000ms!\n"));
         _taskDelay(1000);
-        continue;
+        if (pLedHelper->GetLedMode() != LED_MODE_CAM) break;
       }
 
       while (global::GetFirmwareRunning()) {
         _DBGPRINTF_ULTRA(PSTR("TaskCamCode: Error, Firmware Running - wait 1000ms!\n"));
         _taskDelay(1000);
+      }
+      if (pLedHelper->GetLedMode() != LED_MODE_CAM) break;
+
+      if (camDetectRequested()) {
+        camDetectRun();
         continue;
       }
 
@@ -1138,10 +1029,14 @@ static void TaskCamCode(void* pvParameters) {
       if (frame == nullptr) {
         if (bFrameFailed) {
           global::errprintf_P(PSTR("TaskCamCode: Error, Camera capture failed - try to restart CAMERA Module!\n"));
-          global::DeInitCam();
-          _taskYIELD();
-          global::InitCam();
-          _taskYIELD();
+          /* Web requests copy their frame while they hold the mutex, so nobody
+             uses the driver or one of its buffers now. */
+          if (global::m_pCamProcessor->camMutexLock()) {
+            global::DeInitCam();
+            global::InitCam();
+            global::m_pCamProcessor->camMutexRelease();
+          }
+          _taskDelay(100);
           continue;
         } else {
           global::errprintf_P(PSTR("TaskCamCode: Error, Camera capture failed - retry!\n"));
@@ -1156,6 +1051,7 @@ static void TaskCamCode(void* pvParameters) {
                    frame->getHeight(),
                    static_cast<int>(frame->size()),
                    frame->getPixFormat());
+        frame.reset();
         _taskDelay(100);
         bFrameFailed = false;
         continue;
@@ -1172,100 +1068,58 @@ static void TaskCamCode(void* pvParameters) {
       uint8_t* uiData = frame->data();
       size_t tzDataLen = frame->size();
 
-      for (int i = 0; i < MAX_LEDS; i++) {
-        s_shoutPixels[i] = 0;
-        s_shblackPixels[i] = 0;
-      }
-
       int iOldFinalWidth = iFinalWidth;
       int iOldFinalHeight = iFinalHeight;
       iFinalWidth = frame->getWidth();
       iFinalHeight = frame->getHeight();
-      iAllPixels = iFinalWidth * iFinalHeight;
 
       global::m_pCamProcessor->SetRealFrameWidth(iFinalWidth);
       global::m_pCamProcessor->SetRealFrameHeight(iFinalHeight);
 
-      uint8_t* pOutbuf = NULL;
-      int iJpgScale = JPG_SCALE_NONE;
+      int iJpgScale = 0;
       int iPixMulti = 1;
-      if (frame->getPixFormat() == PIXFORMAT_JPEG) {
-        global::m_pCamProcessor->camSetJpegProperties(frame->getWidth(), &iJpgScale, &iPixMulti, &iFinalWidth, &iFinalHeight);
-      } else if (frame->getPixFormat() == PIXFORMAT_RGB888) {
-        _DBGPRINTF_ULTRA(PSTR("TaskCamCode: RGB888 FORMAT\n"));
-      } else if (frame->getPixFormat() == PIXFORMAT_RGB565) {
-        _DBGPRINTF_ULTRA(PSTR("TaskCamCode: RGB565 FORMAT\n"));
-      } else {
+      if (frame->getPixFormat() != PIXFORMAT_JPEG) {
         _DBGPRINTF(PSTR("TaskCamCode: Error, UNEXPECTED Format %d - wait 1000ms!\n"), frame->getPixFormat());
+        frame.reset();
         _taskDelay(1000);
         continue;
       }
+      global::m_pCamProcessor->camSetJpegProperties(frame->getWidth(), &iJpgScale, &iPixMulti, &iFinalWidth, &iFinalHeight);
 
       global::m_pCamProcessor->SetFrameWidth(iFinalWidth);
       global::m_pCamProcessor->SetFrameHeight(iFinalHeight);
 
-      if (global::m_pCamProcessor->GetCamPoints() == NULL ||
+      if (!global::m_pCamProcessor->HasGeometry() ||
           global::m_pCamProcessor->getCameraPointsUpdated() ||
           iOldFinalWidth != iFinalWidth ||
           iOldFinalHeight != iFinalHeight
          ) {
 
-        global::m_pCamProcessor->camCalcCamPointAreas(iFinalWidth, iFinalHeight);
-
+        /* Clear first: a setting changed meanwhile triggers the next calculation */
         global::m_pCamProcessor->setCameraPointsUpdated(false);
 
-        if (global::m_pCamProcessor->GetCamPoints() == NULL) {
+        if (!global::m_pCamProcessor->camCalcCamPointAreas(iFinalWidth, iFinalHeight)) {
           _DBGPRINTF(PSTR("TaskCamCode: Error, failed alloc memory for CamPoints - wait 1000ms!\n"));
+          global::m_pCamProcessor->setCameraPointsUpdated(true);
+          frame.reset();
           _taskDelay(1000);
           continue;
         }
       }
 
-      if (frame->getPixFormat() == PIXFORMAT_JPEG) {
-        iAllPixels = iFinalWidth * iFinalHeight;
-
-        if (global::GetCamJpegCalcDirect() == 0) {
-          size_t rgbOutLen = (iFinalWidth * iFinalHeight * 3);
-          _DBGPRINTF_ULTRA(PSTR("TaskCamCode: CONVERT FROM JPG FinalWidth=%d FinalHeight %d Inlen=%d Outlen=%d ESP.getFreeHeap=%d\n"), iFinalWidth, iFinalHeight, tzDataLen, rgbOutLen, ESP.getFreeHeap() );
-          pOutbuf = (uint8_t *)_malloc_psram(rgbOutLen);
-
-          if (!pOutbuf) {
-            bFailedFramesCtr++;
-            _taskYIELD();
-            continue;
-          }
-          if (CamProcessor::camJpg2rgb888(uiData, tzDataLen, pOutbuf, (jpg_scale_t)iJpgScale)) {
-            _DBGPRINTF_ULTRA(PSTR("TaskCamCode: SUCCESS camJpg2rgb888 conversion (Len=%d, Pixels=%d).\n"), rgbOutLen, iAllPixels);
-            uiData = pOutbuf;
-
-            s_nTimeJpg2Rgb = (millis() - s_nTimeStart);
-
-            global::m_pCamProcessor->camCalcColorsFromCamPoints(uiData, frame->getPixFormat());
-          } else {
-            _DBGPRINTF_ULTRA(PSTR("TaskCamCode: FAIL camJpg2rgb888!\n"));
-            bFailedFramesCtr++;
-            _taskYIELD();
-            free(pOutbuf);
-            pOutbuf = NULL;
-            continue;
-          }
-        } else {
-          if (global::m_pCamProcessor->camJpg2rgbDirectProcess(uiData, tzDataLen, (jpg_scale_t)iJpgScale)) {
-            _DBGPRINTF_ULTRA(PSTR("TaskCamCode: SUCCESS camJpg2rgbDirectProcess conversion (Pixels=%d).\n"), iAllPixels);
-          } else {
-            _DBGPRINTF_ULTRA(PSTR("TaskCamCode: FAIL camJpg2rgbDirectProcess! DataLen: %d\n"), tzDataLen);
-            bFailedFramesCtr++;
-            _taskYIELD();
-            continue;
-          }
-        }
+      if (!global::m_pCamProcessor->camProcessJpeg(uiData, tzDataLen, iJpgScale)) {
+        _DBGPRINTF_ULTRA(PSTR("TaskCamCode: FAIL camProcessJpeg! DataLen: %d\n"), tzDataLen);
+        bFailedFramesCtr++;
+        frame.reset();
+        _taskDelay(1);
+        continue;
       }
 
-      if (pOutbuf != NULL) free(pOutbuf);
+      /* Return the frame buffer now, the driver can fill it while the LEDs are processed */
+      frame.reset();
 
       s_nTimeAfterColorCalc =  (millis() - s_nTimeStart);
-
-      _taskYIELD();
+      s_nTimeJpg2Rgb = s_nTimeAfterColorCalc;
 
       if (!pLedHelper->SetLedBufferFromCamSectors(s_camleds)) {
         _DBGPRINTF(PSTR("TaskCamCode: Error, UNEXPECTED CAM MODE %d\n"), global::m_pCamProcessor->GetCamMode());
@@ -1278,7 +1132,7 @@ static void TaskCamCode(void* pvParameters) {
       _DBGPRINTF_ULTRA(PSTR("TaskCamCode: before getProcessingLedNextStep %d ms\n"), (millis() - s_nTimeStart));
 
       while ( pLedHelper->getProcessingLedNextStep() ) {
-        _taskYIELD();
+        _taskDelay(1);
       }
 
       _DBGPRINTF_ULTRA(PSTR("TaskCamCode: after getProcessingLedNextStep %d ms\n"), (millis() - s_nTimeStart));
@@ -1306,6 +1160,8 @@ static void TaskCamCode(void* pvParameters) {
         }
       }
 
+      global::m_pCamProcessor->camApplyExposure();
+
       if (s_nTimeFPSCheck == 0 ||
           millis() > s_nTimeFPSCheck) {
         global::m_pCamProcessor->SetCurrentCamFps(global::m_pCamProcessor->GetCurrentCamFramesCtr());
@@ -1325,8 +1181,8 @@ static void TaskCamCode(void* pvParameters) {
           }
 #endif
           global::m_pCamProcessor->ResetBlackFrames();
-        } else if (global::m_pCamProcessor->GetBlackFrames() >= global::m_pCamProcessor->GetCurrentCamFps()) {
         } else {
+          global::m_pCamProcessor->ResetBlackFrames();
           if (global::m_pCamProcessor->GetBlackSeconds() > 0) {
 #if defined(ESP32_CPU_AUTOLOW)
             _DBGPRINTF(PSTR("TaskCamCode: CAM VIDEO DETECTED after %d seconds, set CPU freq to 240 Mhz = %s\n"),
@@ -1377,8 +1233,6 @@ static void TaskCamCode(void* pvParameters) {
     global::m_pCamProcessor->SetCurrentCamFramesCtr(0);
 
     global::m_pCamProcessor->SetSectorOutputBuffer(NULL);
-    global::m_pCamProcessor->SetPshPixels(NULL);
-    global::m_pCamProcessor->SetPshBlackPixels(NULL);
 
     _DBGPRINTF(PSTR("TaskCamCode: CamLOOP END!\n"));
 

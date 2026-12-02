@@ -254,7 +254,11 @@ void LEDHelper::EnableTaskProcessNextStep()
   if (handleTaskProcessNextStep == NULL) {
     xTaskCreatePinnedToCore(&TaskProcessNextStep,
                             "TaskProcessNextStep",
+#if defined(ENABLE_RELAY)
+                            8192,   /* RelayLedData may set up the relay inside this task: HTTP request + JSON */
+#else
                             4096,
+#endif
                             this,
                             DEFAULT_TASK_PRIORITY + 2, /* +2 priority */
                             &handleTaskProcessNextStep,
@@ -597,23 +601,18 @@ void LEDHelper::SetFrameSmoothing(byte bNew, bool bEpprom) {
         bNew <= DEFAULT_FRAME_MAX) {
     m_bFrameSmoothing = bNew;
 
-    // Free memory first - crash happens before saving to EEPROM!
-    if (m_pLedFrames != NULL) {
-      _DBGPRINTF(PSTR(PSTR_LED "SetFrameSmoothing Delete old MEMORY\n"));
-      free(m_pLedFrames);
-      m_pLedFrames = NULL;
-    }
     // Save to EEPROM
     if (bEpprom)
       global::m_pEepromHelper->SetSettingByte(FRAME_SMOOTHING_START, bNew);
     _DBGPRINTF_ULTRA(PSTR("LEDHelper: SetFrameSmoothing to %d\n"), bNew);
 
-    // Allocate memory for LED Smoothing if enabled
-    if (m_bFrameSmoothing > DEFAULT_FRAME_SMOOTHING && m_bFrameSmoothing <= DEFAULT_FRAME_MAX) {
-      int iArraySize = (MAX_LEDS * sizeof(struct CRGB) * (m_bFrameSmoothing + 1));
-      m_pLedFrames = (CRGB*) _malloc_psram( iArraySize ); // add some dummy reserve bytes
-      if (m_pLedFrames) {
-        memset(m_pLedFrames, 0, iArraySize);
+    /* Allocated once with the maximum size and never freed: the LED task uses it all the time */
+    if (m_bFrameSmoothing > DEFAULT_FRAME_SMOOTHING && m_pLedFrames == NULL) {
+      int iArraySize = (MAX_LEDS * sizeof(struct CRGB) * (DEFAULT_FRAME_MAX + 1));
+      CRGB* pNew = (CRGB*) _malloc_psram( iArraySize );
+      if (pNew) {
+        memset(pNew, 0, iArraySize);
+        m_pLedFrames = pNew;
         _DBGPRINTF(PSTR("LEDHelper: SetFrameSmoothing Create LedFrames Array with %d bytes\n"), iArraySize);
       }
     }
@@ -1716,7 +1715,7 @@ void LEDHelper::PreProcessLedColors(void* pLeds) {
     }
 
 # if defined(ENABLE_CAM)
-    if (global::m_pCamProcessor && global::m_pCamProcessor->GetCamSmoothEnable() == 1) {
+    if (global::m_pCamProcessor && this->GetLedMode() == LED_MODE_CAM && global::m_pCamProcessor->GetCamSmoothEnable() == 1) {
       /* 4. Camera Motion Smoothing */
       global::m_pCamProcessor->PreProcessCameraSmoothing(l, &iRed, &iGreen, &iBlue, global::m_pCamProcessor->GetVoidLedSmoothFramesPtr());
     }
@@ -1741,7 +1740,7 @@ void LEDHelper::PreProcessLedColors(void* pLeds) {
   }
 
 # if defined(ENABLE_CAM)
-  if (global::m_pCamProcessor && global::m_pCamProcessor->GetCamSmoothEnable() == 1) {
+  if (global::m_pCamProcessor && this->GetLedMode() == LED_MODE_CAM && global::m_pCamProcessor->GetCamSmoothEnable() == 1) {
     /* 6. Post Process for Camera Motion Smoothing */
     global::m_pCamProcessor->PostProcessCameraSmoothing(global::m_pCamProcessor->GetVoidLedSmoothFramesPtr(), pLedsNext, (int)this->getNumLeds());
   }
@@ -1948,6 +1947,33 @@ void LEDHelper::setFullColor(byte bWhite, byte bRed, byte bGreen, byte bBlue) {
 # if defined(USE_HAS_SECOND_PORT) || defined(CLONE_TO_SECOND_PORT)
   this->setFullColor(LED_PRT2IDX, m_iBrightness, bWhite, bRed, bGreen, bBlue);
 # endif
+#endif
+}
+
+/* Fixed ambient color. Without LED strip (Bridge) or with Hue it takes the same way as the
+   ambient scenes (m_leds_next -> ProcessLedNextStep -> PostProcessLedColors), so Hue gets it too. */
+void LEDHelper::SetAmbientColor(byte bWhite, byte bRed, byte bGreen, byte bBlue) {
+#if defined(ENABLE_VIDEO)
+  bool bProcess = false;
+# if defined(ENABLE_HUE)
+  bProcess = (global::GetHueSupport() == 1);
+# endif
+  if (!bProcess) {
+    this->setFullColor(bWhite, bRed, bGreen, bBlue);
+    return;
+  }
+#endif
+#if defined(ESP32)
+  fill_solid(m_leds_next, this->getNumLeds(), CRGB(bRed, bGreen, bBlue));
+  this->ZeroConfiguredLeds();
+  this->SetIsNewLedData(true);   /* a running step picks it up */
+  if (!this->getProcessingLedNextStep()) {
+    /* The task clears the flag shortly before it suspends itself: resume it only once suspended */
+    for (int i = 0; i < 50 && handleTaskProcessNextStep != NULL && eTaskGetState(handleTaskProcessNextStep) != eSuspended; i++)
+      _taskDelay(1);
+    this->setProcessingLedNextStep(true);
+    this->EnableTaskProcessNextStep();
+  }
 #endif
 }
 
@@ -3005,78 +3031,104 @@ void TaskAmbientCode(void * pvParameters) {
 }
 
 #if defined(ENABLE_CAM)
-bool LEDHelper::camCalcNextLedStep(void* pVoidCamleds) {
-  if (!pVoidCamleds || !global::m_pCamProcessor) return false;
-  int iLast = 0;
-  camCalcNextLedStepLeft(pVoidCamleds, &iLast, false, false);
-  camCalcNextLedStepTop(pVoidCamleds, &iLast, false, false);
-  camCalcNextLedStepRight(pVoidCamleds, &iLast, false, false);
-  camCalcNextLedStepBottom(pVoidCamleds, &iLast, false, false);
+/* Sides in the order of the strip. */
+bool LEDHelper::GetSideOrder(byte bOrder[4], bool* pbClockwise) {
+  byte bFirst;
+  switch (this->GetSetupDirection()) {
+    case Right_Cclock_bottom_right_up:    bFirst = SIDE_RIGHT;  *pbClockwise = false; break;
+    case Top_Cclock_top_right_left:       bFirst = SIDE_TOP;    *pbClockwise = false; break;
+    case Left_Cclock_top_left_down:       bFirst = SIDE_LEFT;   *pbClockwise = false; break;
+    case Bottom_Cclock_bottom_left_right: bFirst = SIDE_BOTTOM; *pbClockwise = false; break;
+    case Right_Clock_top_right_down:      bFirst = SIDE_RIGHT;  *pbClockwise = true;  break;
+    case Top_Clock_top_left_right:        bFirst = SIDE_TOP;    *pbClockwise = true;  break;
+    case Left_Clock_bottom_left_up:       bFirst = SIDE_LEFT;   *pbClockwise = true;  break;
+    case Bottom_Clock_bottom_right_left:  bFirst = SIDE_BOTTOM; *pbClockwise = true;  break;
+    /* Unknown values can come from old settings or the relay target */
+    default:                              bFirst = SIDE_RIGHT;  *pbClockwise = false; break;
+  }
+  for (byte i = 0; i < 4; i++)
+    bOrder[i] = (bFirst + (*pbClockwise ? i : 4 - i)) % 4;
   return true;
 }
 
-void LEDHelper::camCalcNextLedStepLeft(void* pVoidCamleds, int* piLast, bool bReverse, bool bLast) {
+bool LEDHelper::camCalcNextLedStep(void* pVoidCamleds) {
+  if (!pVoidCamleds || !global::m_pCamProcessor) return false;
   CRGB* pCam = (CRGB*)pVoidCamleds;
-  byte d = global::m_pCamProcessor->GetCamDetailLevel();
-  int iStart = *piLast;
-  int iEnd = iStart + GetSetupVertical();
-  int iSectorBase = (global::m_pCamProcessor->GetCamMode() == LED_MODE_CAM_SINGLE) ? 0 : 1;
-  for (int i = iStart; i < iEnd && i < (int)getNumLeds(); i++) {
-    int idx = (iEnd - iStart) > 0 ? (bReverse ? (iEnd - 1 - (i - iStart)) : (i - iStart)) : 0;
-    int sec = iSectorBase + (d > 0 ? (idx * d / (iEnd - iStart)) : 0);
-    if (sec < 0) sec = 0;
-    m_leds_next[i].r = pCam[sec].r; m_leds_next[i].g = pCam[sec].g; m_leds_next[i].b = pCam[sec].b;
+  const byte bMode = global::m_pCamProcessor->GetGeoMode();
+  const int d = global::m_pCamProcessor->GetGeoLevel();
+
+  /* Color boost works on the sector colors in CAM mode */
+  const int iSectors = (bMode == LED_MODE_CAM_SINGLE ? 1 : CAM_SECTOR_COUNT(d));
+  for (int i = 0; i < iSectors; i++) {
+    int iRed = pCam[i].r, iGreen = pCam[i].g, iBlue = pCam[i].b;
+    this->PreProcessColorBoost(i, &iRed, &iGreen, &iBlue);
+    pCam[i].r = (byte)(iRed < 255 ? (iRed > 0 ? iRed : 0) : 255);
+    pCam[i].g = (byte)(iGreen < 255 ? (iGreen > 0 ? iGreen : 0) : 255);
+    pCam[i].b = (byte)(iBlue < 255 ? (iBlue > 0 ? iBlue : 0) : 255);
   }
-  (void)bLast;
-  *piLast = iEnd;
+
+  if (bMode == LED_MODE_CAM_SINGLE) {
+    for (int i = 0; i < MAX_LEDS; i++)
+      m_leds_next[i] = pCam[LEDSINGLECOLOR];
+    return true;
+  }
+
+  byte bOrder[4];
+  bool bClockwise;
+  if (!this->GetSideOrder(bOrder, &bClockwise)) return false;
+  int iLed = 0;
+  for (byte i = 0; i < 4; i++)
+    camCalcNextLedStepSide(pVoidCamleds, &iLed, bOrder[i], bClockwise);
+  return true;
 }
 
-void LEDHelper::camCalcNextLedStepTop(void* pVoidCamleds, int* piLast, bool bReverse, bool bLast) {
+/* Sectors of a side: 1 + side * level + n, n counts left to right and top to bottom */
+void LEDHelper::camCalcNextLedStepSide(void* pVoidCamleds, int* piLast, byte bSide, bool bClockwise) {
   CRGB* pCam = (CRGB*)pVoidCamleds;
-  byte d = global::m_pCamProcessor->GetCamDetailLevel();
-  int iStart = *piLast;
-  int iEnd = iStart + GetSetupHorizontal();
-  int iSectorBase = (global::m_pCamProcessor->GetCamMode() == LED_MODE_CAM_SINGLE) ? 0 : (1 + (int)d);
-  for (int i = iStart; i < iEnd && i < (int)getNumLeds(); i++) {
-    int idx = (iEnd - iStart) > 0 ? (bReverse ? (iEnd - 1 - (i - iStart)) : (i - iStart)) : 0;
-    int sec = iSectorBase + (d > 0 ? (idx * d / (iEnd - iStart)) : 0);
-    if (sec < 0) sec = 0;
-    m_leds_next[i].r = pCam[sec].r; m_leds_next[i].g = pCam[sec].g; m_leds_next[i].b = pCam[sec].b;
+  const int d = global::m_pCamProcessor->GetGeoLevel();
+  const bool bDetail = (global::m_pCamProcessor->GetGeoMode() == LED_MODE_CAM_DETAIL);
+  const bool bSmooth = (global::m_pCamProcessor->GetCamDetailSmooth() != 0);
+  const bool bReverse = ((bSide == SIDE_TOP || bSide == SIDE_RIGHT) ? !bClockwise : bClockwise);
+  const int iCount = (bSide == SIDE_TOP || bSide == SIDE_BOTTOM ? GetSetupHorizontal() : GetSetupVertical());
+  const int iBase = 1 + bSide * d;
+  int iLastSector = -1;
+  for (int i = 0; i < iCount && *piLast + i < MAX_LEDS; i++) {
+    int n = (bDetail ? i * d / iCount : 0);
+    CRGB* pLed = &m_leds_next[*piLast + i];
+    if (bDetail && bSmooth && n == iLastSector && n + 1 < d) {
+      /* Blend into the next sector */
+      const CRGB& next = pCam[iBase + (bReverse ? d - 2 - n : n + 1)];
+      pLed->r = ((pLed - 1)->r + next.r) / 2;
+      pLed->g = ((pLed - 1)->g + next.g) / 2;
+      pLed->b = ((pLed - 1)->b + next.b) / 2;
+    } else {
+      *pLed = pCam[iBase + (bDetail && bReverse ? d - 1 - n : n)];
+    }
+    iLastSector = n;
   }
-  (void)bLast;
-  *piLast = iEnd;
+  *piLast += iCount;
 }
 
-void LEDHelper::camCalcNextLedStepRight(void* pVoidCamleds, int* piLast, bool bReverse, bool bLast) {
-  CRGB* pCam = (CRGB*)pVoidCamleds;
-  byte d = global::m_pCamProcessor->GetCamDetailLevel();
-  int iStart = *piLast;
-  int iEnd = iStart + GetSetupVertical();
-  int iSectorBase = (global::m_pCamProcessor->GetCamMode() == LED_MODE_CAM_SINGLE) ? 0 : (1 + 2 * (int)d);
-  for (int i = iStart; i < iEnd && i < (int)getNumLeds(); i++) {
-    int idx = (iEnd - iStart) > 0 ? (bReverse ? (iEnd - 1 - (i - iStart)) : (i - iStart)) : 0;
-    int sec = iSectorBase + (d > 0 ? (idx * d / (iEnd - iStart)) : 0);
-    if (sec < 0) sec = 0;
-    m_leds_next[i].r = pCam[sec].r; m_leds_next[i].g = pCam[sec].g; m_leds_next[i].b = pCam[sec].b;
+/* TV corner detection: lights the LEDs of one side (or none, SIDE_NONE) without any processing */
+void LEDHelper::ShowSide(byte bSide, byte bLevel) {
+  byte bOrder[4];
+  bool bClockwise;
+  memset(m_leds1, 0, MAX_LEDS * sizeof(struct CRGB));
+  if (bSide < 4 && this->GetSideOrder(bOrder, &bClockwise)) {
+    int iLed = 0;
+    for (byte i = 0; i < 4; i++) {
+      int iCount = (bOrder[i] == SIDE_TOP || bOrder[i] == SIDE_BOTTOM ? GetSetupHorizontal() : GetSetupVertical());
+      for (int n = 0; n < iCount && iLed < MAX_LEDS; n++, iLed++)
+        if (bOrder[i] == bSide) m_leds1[iLed] = CRGB(bLevel, bLevel, bLevel);
+    }
   }
-  (void)bLast;
-  *piLast = iEnd;
-}
-
-void LEDHelper::camCalcNextLedStepBottom(void* pVoidCamleds, int* piLast, bool bReverse, bool bLast) {
-  CRGB* pCam = (CRGB*)pVoidCamleds;
-  byte d = global::m_pCamProcessor->GetCamDetailLevel();
-  int iStart = *piLast;
-  int iEnd = iStart + GetSetupHorizontal();
-  int iSectorBase = (global::m_pCamProcessor->GetCamMode() == LED_MODE_CAM_SINGLE) ? 0 : (1 + 3 * (int)d);
-  for (int i = iStart; i < iEnd && i < (int)getNumLeds(); i++) {
-    int idx = (iEnd - iStart) > 0 ? (bReverse ? (iEnd - 1 - (i - iStart)) : (i - iStart)) : 0;
-    int sec = iSectorBase + (d > 0 ? (idx * d / (iEnd - iStart)) : 0);
-    if (sec < 0) sec = 0;
-    m_leds_next[i].r = pCam[sec].r; m_leds_next[i].g = pCam[sec].g; m_leds_next[i].b = pCam[sec].b;
+#if defined(ENABLE_RELAY)
+  if (global::GetAmbibackRelaymodeEnabled()) {
+    this->RelayLedData();
+    return;
   }
-  (void)bLast;
-  *piLast = iEnd;
+#endif
+  this->ShowLedColors();
 }
 
 bool LEDHelper::SetLedBufferFromCamSectors(void* pVoidCamleds) {

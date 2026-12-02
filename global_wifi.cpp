@@ -899,6 +899,8 @@ void global::SetWifiPassword(char* pszNew, bool bEpprom) {
 
 void global::SetDeviceAPssid(char* pszNew, bool bEpprom) {
   size_t strLen = strlen(pszNew);
+  if (strLen > WLAN_SSID_MAX - 1)
+    strLen = WLAN_SSID_MAX - 1; // Limit to max size
   if (strLen > 0) {
     // Get SSID from settings
     memcpy(global::m_wifi_ap_ssid, pszNew, strLen);
@@ -917,6 +919,8 @@ void global::SetDeviceAPssid(char* pszNew, bool bEpprom) {
 
 void global::SetDeviceAPpass(char* pszNew, bool bEpprom) {
   size_t strLen = strlen(pszNew);
+  if (strLen > WLAN_KEY_MAX - 1)
+    strLen = WLAN_KEY_MAX - 1; // Limit to max size
   
   if (strLen > 0) {
     // Get KEY from settings

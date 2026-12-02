@@ -5,15 +5,6 @@
 #include <AsyncTCP.h>
 
 #if defined(ENABLE_CAM)
-# define HANDLE_JPEG 0
-# define HANDLE_BMP 1
-# define HANDLE_MJPEG 2
-# define HANDLE_BMP_GRID 3
-# define HANDLE_IMG_NONE 255
-# define IMAGE_TCP_TIMEOUT 5000
-
-# define HANDLE_IMAGE_DIRECT
-// # define HANDLE_BMP_GRID_DIRECT
 # define RESIZE_IMAGE_PREVIEW   // Defined if Image should be resized before preview!
 #endif
 
@@ -38,7 +29,6 @@ public:
     void SetUpdateVersion(const char* szUpdateVersion);
     void SetUpdateVersion(const char* szUpdateVersion, int szLen); 
     char* GetUpdateVersion(void) { return m_szUpdateVersion; } 
-    byte GetTaskImageMode(void);
     void handleClient();
 
 

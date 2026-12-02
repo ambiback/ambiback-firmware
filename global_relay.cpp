@@ -104,6 +104,11 @@ void global::SetAmbibackSelectedDevice(char* pszNew, bool bEpprom) {
   size_t strLen = strlen(pszNew);
   if ( strLen > (AMBIBACK_MAX_IDLEN - 1))
     strLen = (AMBIBACK_MAX_IDLEN - 1); // Limit to max size
+  // The last known address belongs to the previous device
+  if (bEpprom && (strncmp(global::m_ambiback_selected_device, pszNew, strLen) != 0 || global::m_ambiback_selected_device[strLen] != 0)) {
+    global::m_ambiback_relaymode_ipstr[0] = 0;
+    global::m_pEepromHelper->SetSettingString("AmbiBackSelLIP", "0.0.0.0", STR_IPNAME_MAX);
+  }
   memcpy(global::m_ambiback_selected_device, pszNew, strLen);
   global::m_ambiback_selected_device[strLen] = '\0';
   _DBGPRINTF(PSTR("global:SetAmbibackSelectedDevice=%s/%s(%d)\n"), pszNew, global::m_ambiback_selected_device, strLen);
@@ -134,7 +139,16 @@ void global::SetAmbibackRelaymodeEnabled(bool bNew) {
 void global::SetAmbibackRelayIPAddr(char* pszNew, bool bEpprom) {
   size_t strLen = strlen(pszNew);
   if (strLen > 0) {
-    global::m_ambiback_relaymode_ipaddr.fromString(pszNew);
+    IPAddress ipNew;
+    if (ipNew.fromString(pszNew)) {
+      global::m_ambiback_relaymode_ipaddr = ipNew;
+      // Keep the text, 0.0.0.0 means there is no address. memmove: pszNew can be this buffer.
+      size_t stText = (ipNew == IPAddress(0, 0, 0, 0) ? 0 : strLen);
+      if (stText > AMBIBACK_MAX_IDLEN - 1)
+        stText = AMBIBACK_MAX_IDLEN - 1;
+      memmove(global::m_ambiback_relaymode_ipstr, pszNew, stText);
+      global::m_ambiback_relaymode_ipstr[stText] = '\0';
+    }
     _DBGPRINTF(PSTR("global:SetAmbibackRelayIPAddr=%s(%d)\n"), pszNew, strLen);
   }
 
@@ -215,6 +229,9 @@ bool global::InitializeAmbibackRelaymode() {
         global::SetAmbibackDiscoverySend(false);
         return true;
       }
+      // Not reachable: start with a new discovery next time
+      global::SetAmbibackDiscoverySend(false);
+      return false;
     }
   } else {
     if (global::CheckInitializeAmbibackRelaymode(global::m_ambiback_devices_ip[iFoundDeviceID])) {
@@ -316,6 +333,9 @@ bool global::CheckInitializeAmbibackRelaymode(char* pszRemoteIP) {
     global::errprintf_P(PSTR("global:InitializeAmbibackRelaymode: Failed, configured AmbiBack devices did not return data at all from '%s' with httpcode %d!\n"), szQuryUrl, iHttpCode);
     bReturn = false;
   }
+
+  // Free the connection and its buffers
+  s_relayHttp.end();
 
   // Return result here
   return bReturn;

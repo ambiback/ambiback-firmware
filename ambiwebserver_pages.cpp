@@ -188,11 +188,15 @@ void handleUpdateUpload(AsyncWebServerRequest *request, String filename, size_t 
     return; // handleUpdate answers with 403
   }
 #if defined(ESP32)
+  if(index == 0) {
+    global::SetFirmwareRunning( true );
+    // Client gone before the upload was complete: do not stay in update mode
+    request->onDisconnect([]() {
+      if (Update.isRunning()) Update.abort();
+      if (!global::GetShouldReboot()) global::SetFirmwareRunning( false );
+    });
+  }
   if (xPortGetCoreID() == CONFIG_ASYNC_TCP_RUNNING_CORE) {
-    if(index == 0) {
-      _DBGPRINTF(PSTR("WebServer:handleUpdateUpload: Disable WDT on CORE0\n"));
-      global::SetFirmwareRunning( true );
-    }
     disableCore0WDT();
   }
 #endif

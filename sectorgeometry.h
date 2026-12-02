@@ -21,8 +21,8 @@ struct rectanglepoints {
   campoint topright;
   campoint bottomleft;
   campoint bottomright;
-  short shPixelCount;
-  short shPixelMinCount;
+  int shPixelCount;
+  int shPixelMinCount;
 };
 
 /* Minimum amount of pixels before a Sector is considered black */
@@ -45,6 +45,14 @@ enum CAMPOINTS {
  * CAM_MAX_CALC_LEDS_ALL needs to be divisible through 8 (See memmove for m_pBlackDetected )!
  */
 #define CAM_MAX_CALC_LEDS_ALL 64
+/* Values of the sector table for pixels without sector */
+#define CAM_SECTOR_OUTSIDE 0xFF  /* not used at all */
+#define CAM_SECTOR_NONE    0xFE  /* inside of the TV, but in no sector */
+#define CAM_MARK_MAIN 0
+#define CAM_MARK_INNER 1
+#define CAM_MARK_SECTOR 2
+/* Sector tables up to this size are stored in the faster internal memory */
+#define CAM_TABLE_INTERNAL_MAX 10240
 #define CAM_MAX_CALC_LEDS_SIDE 15
 #define CAM_MIN_CALC_LEDS_SIDE 3
 #define CAM_DEFAULT_CALC_LEDS_SIDE 9

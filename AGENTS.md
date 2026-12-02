@@ -293,6 +293,16 @@ Presets 12–14 are inspired by flickering light stimulation (FLS) and brain-wav
 - **LED_MODE_CAM_BAR (1)**: Light bar (top/bottom zones)
 - **LED_MODE_CAM_DETAIL (2)**: Detailed multi-zone color mapping
 
+### Camera threading rules
+- **Frames:** `esp_camera_fb_get` and driver init/deinit only while holding `camMutexLock()`. Web requests never touch the driver: TaskStream copies the JPEG (`snapRequest` / `snapTake` in `ambiwebserver.cpp`) and returns the buffer before it releases the mutex. Never wait for the camera in async_tcp (5 s watchdog).
+- **Geometry:** only TaskCam rebuilds it (`camCalcCamPointAreas`). Setters just store values and set `setCameraPointsUpdated(true)`. Other tasks read it between `camGeoLock()` / `camGeoUnlock()`.
+- **Sensor registers:** every function of `esp32cam::CameraClass` that talks to the sensor holds a `SensorLock`.
+- **Buffers** used by the LED task or TaskCam (smoothing, black detection) have a fixed size and are never freed.
+- JPEG decoding uses the ROM TJpgDec (`CamProcessor::camDecodeJpeg`), it works on all Arduino core versions.
+
+### TV corner detection
+`camdetect.cpp` (runs inside TaskCam) lights one LED side at a time and sums up the difference images "side on minus off". `tvdetect.cpp` finds the TV edge of each side (steepest bright-to-dark step), fits a line and intersects the four lines. No Arduino dependencies; host test with rendered scenes: `tests/tvdetect_test.cpp`.
+
 ### WiFi Modes
 - **Station Mode**: Connects to existing WiFi network
 - **Access Point Mode**: Creates own network for configuration
@@ -378,6 +388,7 @@ WiFi events handled in `handleWiFiEvents()` function:
 - `POST /api/wps`: Start WPS
 - `GET /cam.jpg`: Camera JPEG snapshot
 - `GET /cam.mjpeg`: MJPEG stream
+- `GET /camdetect[?start=1]`: TV corner detection, returns `{"state":0..3,"message":""}` (idle, running, ok, failed)
 - `POST /update`: OTA firmware update
 
 ### Parameter ranges and preset setters

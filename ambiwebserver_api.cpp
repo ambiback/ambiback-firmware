@@ -82,7 +82,7 @@ void handleSetColor(AsyncWebServerRequest *request) {
         if (global::m_pLedHelper != NULL) {
           /* Set LED to AMBIENT */
           global::m_pLedHelper->SetChangeLedMode(LED_MODE_AMBIENT); 
-          global::m_pLedHelper->setFullColor(bColorWhite, bColorRed, bColorGreen, bColorBlue); 
+          global::m_pLedHelper->SetAmbientColor(bColorWhite, bColorRed, bColorGreen, bColorBlue); 
         }
 
         _DBGPRINTF(PSTR("WebServer: handleSetColor Successfully set Colorcode to %s\n"), strColor.c_str()); 
@@ -416,7 +416,7 @@ void handleSetParameterPresets(AsyncWebServerRequest *request) {
         global::SetAmbientPreset(iNew);
         strResult = PSTR("Changed AmbientPreset to " + strValue);
         if (iNew == 0 && global::m_pLedHelper->GetLedMode() == LED_MODE_AMBIENT) {
-          global::m_pLedHelper->setFullColor(0, global::m_pLedHelper->GetStoredAmbientRed(), global::m_pLedHelper->GetStoredAmbientGreen(), global::m_pLedHelper->GetStoredAmbientBlue());
+          global::m_pLedHelper->SetAmbientColor(0, global::m_pLedHelper->GetStoredAmbientRed(), global::m_pLedHelper->GetStoredAmbientGreen(), global::m_pLedHelper->GetStoredAmbientBlue());
         }
       } else if (strParam.equals("setambientspeed")) {
         int iNew = strValue.toInt();
@@ -806,7 +806,7 @@ void handleSetParameter(AsyncWebServerRequest *request) {
             global::SetAmbientPreset(iNew);
             strResult = PSTR("Successfully set new value ") + strValue;
             if (iNew == 0 && global::m_pLedHelper->GetLedMode() == LED_MODE_AMBIENT) {
-              global::m_pLedHelper->setFullColor(0, global::m_pLedHelper->GetStoredAmbientRed(), global::m_pLedHelper->GetStoredAmbientGreen(), global::m_pLedHelper->GetStoredAmbientBlue());
+              global::m_pLedHelper->SetAmbientColor(0, global::m_pLedHelper->GetStoredAmbientRed(), global::m_pLedHelper->GetStoredAmbientGreen(), global::m_pLedHelper->GetStoredAmbientBlue());
             }
           } else {
             strResult = PSTR("ERROR, invalid value");
@@ -860,7 +860,7 @@ void handleSetParameter(AsyncWebServerRequest *request) {
           /* Convert to INT and check range */
           int iNewValue = strValue.toInt(); 
           if (  iNewValue >= 1 && 
-                iNewValue <= 9 ) {
+                iNewValue <= 8 ) {
             global::m_pLedHelper->SetSetupDirection(iNewValue); 
             strResult = PSTR("Successfully set new value ") + strValue; 
           } else {
@@ -1040,7 +1040,7 @@ void handleSetParameter(AsyncWebServerRequest *request) {
           /* Convert to INT and check range */
           int iNew = strValue.toInt(); 
           if (  iNew > 0 &&
-                iNew < (psramFound() ? CAM_BUFFER_COUNT_MAX : CAM_BUFFER_COUNT)
+                iNew <= (psramFound() ? CAM_BUFFER_COUNT_MAX : CAM_BUFFER_COUNT)
               ) {
             // Set new Cam resolution
             global::SetCamFrameBuffer(iNew); 
@@ -1140,7 +1140,7 @@ void handleSetParameter(AsyncWebServerRequest *request) {
         } else if (strParam.equals("setcamautoonoffdelay")) {
           /* Convert to INT, check is done global */
           int iNew = strValue.toInt(); 
-          global::SetCamAutoOnOffDelay((byte)iNew); 
+          global::SetCamAutoOnOffDelay(iNew); 
           strResult = PSTR("Changed CamAutoOnOffDelay to " + strValue);
         } else if (strParam.equals("setcamcontrast")) {
           /* Convert to INT, check is done in esp32cam*/
@@ -1330,13 +1330,21 @@ void handleSetParameter(AsyncWebServerRequest *request) {
         } else if (strParam.equals("setcammode")) {
           /* Convert to INT, check is done LEDHelper */
           int iNew = strValue.toInt(); 
-          global::m_pCamProcessor->SetCamMode((byte)iNew); 
-          strResult = PSTR("Changed CamMode to " + strValue);
+          if (iNew >= LED_MODE_CAM_SINGLE && iNew <= LED_MODE_CAM_DETAIL) {
+            global::m_pCamProcessor->SetCamMode((byte)iNew);
+            strResult = PSTR("Changed CamMode to " + strValue);
+          } else {
+            strResult = PSTR("ERROR, invalid value");
+          }
         } else if (strParam.equals("setcamdetaillevel")) {
           /* Convert to INT, check is done LEDHelper */
           int iNew = strValue.toInt(); 
-          global::m_pCamProcessor->SetCamDetailLevel((byte)iNew); 
-          strResult = PSTR("Changed CamDetailLevel to " + strValue);
+          if (iNew >= CAM_MIN_CALC_LEDS_SIDE && iNew <= CAM_MAX_CALC_LEDS_SIDE) {
+            global::m_pCamProcessor->SetCamDetailLevel((byte)iNew);
+            strResult = PSTR("Changed CamDetailLevel to " + strValue);
+          } else {
+            strResult = PSTR("ERROR, invalid value");
+          }
         } else if (strParam.equals("setcamdetailsmooth")) {
           /* Convert to INT, check is done LEDHelper */
           int iNew = strValue.toInt(); 

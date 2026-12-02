@@ -12,6 +12,12 @@
 
 namespace esp32cam {
 
+/** @brief AmbiBack: serializes the access to the sensor, held while the object exists. */
+struct SensorLock {
+  SensorLock();
+  ~SensorLock();
+};
+
 class CameraClass {
 public:
   /**

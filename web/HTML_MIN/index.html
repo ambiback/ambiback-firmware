@@ -1,169 +1,264 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>%DT% %V%</title>
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/picocss/2.0.6/pico.min.css">
+  <title>%DN% - %DT%</title>
+  <link rel="icon" href="data:,">
+  <style>
+    :root { color-scheme: light dark }
+    body { font: 16px/1.4 system-ui, sans-serif; max-width: 34em; margin: auto; padding: 0 1em 2em }
+    details { border-top: 1px solid #8886; padding: .3em 0 }
+    summary { font-weight: 600; padding: .5em 0; cursor: pointer }
+    label { display: flex; justify-content: space-between; align-items: center; gap: 1em; min-height: 44px }
+    label input:not([type=checkbox]), select { flex: 0 0 55%%; min-width: 0; box-sizing: border-box }
+    button, input, select { font: inherit }
+    button, select, input[type=number], input[type=text], input[type=password] { min-height: 40px; padding: 0 .7em }
+    button { margin: 0 .2em .4em 0 }
+    header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .3em 1em; padding: .6em 0 }
+    h1 { margin: 0; font-size: 1.5em; overflow-wrap: anywhere }
+    h3 { margin: .8em 0 .2em; font-size: 1em }
+    .btn { display: inline-flex; align-items: center; min-height: 44px; padding: 0 1em; border-radius: 6px; background: #0a6ed1; color: #fff; text-decoration: none }
+    .on { background: #0a6ed1; color: #fff }
+    #cam { position: relative; line-height: 0 }
+    img, #quad { width: 100%%; height: auto }
+    #quad { position: absolute; inset: 0; height: 100%%; fill: none; stroke: #0f0; stroke-width: 2px }
+    #msg { position: sticky; top: 0; background: Canvas; padding: .3em 0; min-height: 1.4em }
+    [hidden] { display: none !important }
+  </style>
 </head>
 <body>
-  <main class="container">
-    <header>
-      <h1>%DT% <small>%V%</small></h1>
-      <p>Minimal local UI. Full UI: <a href="https://ambiback.github.io/ambiback-ui/" target="_blank" rel="noopener">Open AmbiBack UI</a></p>
-    </header>
-    <section>
-      <h2>Status</h2>
-      <pre id="status">Loading...</pre>
-      <button id="refresh" type="button">Refresh Status</button>
-    </section>
-    <section>
-      <h2>Quick Actions</h2>
-      <div class="grid">
-        <a role="button" data-admin href="/startwps?forreal=1">Start WPS</a>
-        <a role="button" data-admin href="/reboot?forreal=1" class="secondary">Reboot</a>
-        <a role="button" href="/update" class="contrast">OTA Update</a>
-      </div>
-      <label>Device key (only for claimed devices)
-        <input id="claimkey" type="password" autocomplete="off">
-      </label>
-    </section>
-    <section>
-      <h2>LED Mode</h2>
-      <div id="mode-buttons" class="grid">
-        <span id="mode-loading">Loading...</span>
-      </div>
-      <small id="mode-result"></small>
-    </section>
-    <section>
-      <h2>API Links</h2>
-      <ul>
-        <li><a href="/getstatusasjson">/getstatusasjson</a></li>
-        <li><a href="/getscannetworksasjson">/getscannetworksasjson</a></li>
-        <li><a href="/getparamatersasjson">/getparamatersasjson</a></li>
-      </ul>
-    </section>
-    <footer>
-      <small>Firmware %V% &middot; Device %AN% &middot; Framework %FW% &middot; Build %BID%</small>
-    </footer>
-  </main>
+  <header><h1>%DN%</h1><a id="full" class="btn" href="/ui" target="_blank">Open full UI</a></header>
+  <div id="msg" role="status">Loading...</div>
+  <p id="modes"></p>
+  <label>Brightness <input type="range" name="brightness" min="0" max="255"></label>
+
+  <details data-if="amb" open><summary>Ambient light</summary>
+    <label>Color <input type="color" id="color" value="#ff8000"></label>
+    <label>Scene <select name="ambientpreset" id="scenes"></select></label>
+    <label>Speed <input type="range" name="ambientspeed" min="1" max="10"></label>
+    <label>Intensity <input type="range" name="ambientintensity" min="1" max="100"></label>
+  </details>
+
+  <details><summary>Color and motion</summary><div data-rows="color"></div></details>
+
+  <details data-if="cam" id="camera"><summary>Camera</summary>
+    <div id="cam"><img id="img" alt="Camera image"><svg id="quad" viewBox="0 0 100 100" preserveAspectRatio="none"><polygon vector-effect="non-scaling-stroke"/></svg></div>
+    <p><button type="button" id="snap">New image</button><button type="button" id="detect">Detect TV corners</button></p>
+    <label>Live image <input type="checkbox" id="live"></label>
+    <div id="points"></div>
+    <label>Color mode <select name="cammode"><option value="0">Single<option value="1">Bars<option value="2">Detail</select></label>
+    <label>Mirror image <input type="checkbox" name="camhmirror"></label>
+    <label>Flip image <input type="checkbox" name="camvflip"></label>
+    <label data-if="relay">Send to <select id="relay"></select></label>
+    <p data-if="relay"><button type="button" id="search">Search LED controllers</button></p>
+    <div data-rows="relay"></div>
+    <details><summary>Camera settings</summary><div data-rows="cam"></div></details>
+    <details><summary>Exposure and sensor</summary><div data-rows="sensor"></div></details>
+  </details>
+
+  <details data-if="led"><summary>LED strip</summary>
+    <label>LEDs horizontal <input type="number" name="horizontal" min="8" max="120"></label>
+    <label>LEDs vertical <input type="number" name="vertical" min="8" max="60"></label>
+    <label>Start (from the front) <select name="direction" id="dirs"></select></label>
+    <label>Top <input type="checkbox" name="sidetop"></label>
+    <label>Right <input type="checkbox" name="sideright"></label>
+    <label>Bottom <input type="checkbox" name="sidebottom"></label>
+    <label>Left <input type="checkbox" name="sideleft"></label>
+    <h3>Brightness per side</h3>
+    <div data-rows="sides"></div>
+  </details>
+
+  <details data-if="smart"><summary>Smart home</summary><div data-rows="smart"></div></details>
+
+  <details><summary>Network</summary><div data-rows="net"></div></details>
+
+  <details id="device"><summary>Device</summary>
+    <label>Name <input type="text" name="devicename" maxlength="64"></label>
+    <label>Restore last mode <input type="checkbox" name="restorelastledmode"></label>
+    <div data-rows="device"></div>
+    <label>Device key (if claimed) <input type="password" id="key" autocomplete="off"></label>
+    <p><button type="button" data-go="/reboot?forreal=1">Reboot</button><button type="button" data-go="/startwps?forreal=1">Start WPS</button></p>
+    <pre id="status"></pre>
+    <p><a href="/getstatusasjson">Status</a> &middot; <a href="/getparamatersasjson">Parameters</a> &middot;
+      <a href="/update">Firmware update</a></p>
+    <small>%DT% %V% &middot; %AN% &middot; %FW% &middot; %BID%</small>
+  </details>
+
   <script>
-    (function () {
-      var statusEl = document.getElementById("status");
-      var refreshBtn = document.getElementById("refresh");
-      var modeResult = document.getElementById("mode-result");
-      var modeButtonsEl = document.getElementById("mode-buttons");
-      var modeLoadingEl = document.getElementById("mode-loading");
-      var claimKeyEl = document.getElementById("claimkey");
+    var $ = function (id) { return document.getElementById(id) }, P = {};
+    function all(sel, fn) { document.querySelectorAll(sel).forEach(fn) }
+    function say(t) { $("msg").textContent = t }
+    function key() { return $("key").value ? "&claimkey=" + encodeURIComponent($("key").value) : "" }
+    function get(url) {
+      return fetch(url).then(function (r) { return r.text().then(function (t) { if (!r.ok) { try { t = JSON.parse(t).message } catch (e) {} throw Error(t || r.status) } return t }) })
+        .catch(function (e) { say("Error: " + e.message); throw e });
+    }
+    function json(url) { return get(url).then(JSON.parse) }
+    function set(name, value) {
+      return get("/setparam?param=set" + name + "&value=" + encodeURIComponent(value) + key())
+        .then(function (t) { t = t.replace(/^\S+: /, ""); say(t); if (/^ERROR/.test(t)) throw Error(t) });
+    }
+    function option(sel, value, text) { sel.add(new Option(text, value)) }
 
-      try { claimKeyEl.value = sessionStorage.getItem("ambiback.claimkey") || ""; } catch (e) {}
-      claimKeyEl.addEventListener("change", function () {
-        try { sessionStorage.setItem("ambiback.claimkey", claimKeyEl.value); } catch (e) {}
-      });
-      document.querySelectorAll("[data-admin]").forEach(function (link) {
-        var base = link.getAttribute("href");
-        link.addEventListener("click", function () {
-          link.href = base + (claimKeyEl.value ? "&claimkey=" + encodeURIComponent(claimKeyEl.value) : "");
-        });
-      });
+    "Solid color,Fire,Christmas,Halloween,Ocean,Sunset,Aurora,Candle,Rainbow,Thunderstorm,Prism Drift,Neon Surge,40 Hz Gamma,10 Hz Alpha,34 Hz Gamma red,Red evening light"
+      .split(",").forEach(function (t, i) { option($("scenes"), i, t) });
+    "bottom right going up,top right going left,top left going down,bottom left going right,top right going down,top left going right,bottom left going up,bottom right going left"
+      .split(",").forEach(function (t, i) { option($("dirs"), i + 1, t) });
 
-      var allModes = [
-        { value: 0, label: "Off" },
-        { value: 1, label: "Video" },
-        { value: 2, label: "Ambient" },
-        { value: 3, label: "Camera" },
-        { value: 4, label: "Relay" },
-        { value: 5, label: "Demo" },
-      ];
-
-      function hasParam(params, key) {
-        return params && (params.hasOwnProperty(key) || params[key] !== undefined);
-      }
-
-      function readString(params, key, def) {
-        if (!params || params[key] === undefined) return def;
-        return String(params[key]);
-      }
-
-      function getAvailableModes(params) {
-        if (!params) return allModes;
-        var capsCamera = hasParam(params, "camresolution") || hasParam(params, "cammode");
-        var deviceType = readString(params, "devicetype", "").toLowerCase();
-        var isBridge = deviceType.indexOf("bridge") !== -1;
-
-        return allModes.filter(function (mode) {
-          if (mode.value === 1 && capsCamera) return false; /* Video not on Cam modules */
-          if (mode.value === 2 && (capsCamera || isBridge)) return false; /* Ambient not on CAM/bridge */
-          if (mode.value === 3 && !capsCamera) return false;
-          if (mode.value === 4) return false; /* Relay hidden, same as web UI */
-          return true;
-        });
-      }
-
-      function renderModeButtons(params) {
-        var modes = getAvailableModes(params);
-        modeLoadingEl.remove();
-        modeButtonsEl.innerHTML = "";
-        modes.forEach(function (m) {
-          var btn = document.createElement("button");
-          btn.type = "button";
-          btn.setAttribute("data-mode", m.value);
-          btn.textContent = m.label;
-          btn.addEventListener("click", function () {
-            var mode = btn.getAttribute("data-mode");
-            fetch("/setcolormode?mode=" + encodeURIComponent(mode))
-              .then(function (resp) {
-                if (!resp.ok) throw new Error("HTTP " + resp.status);
-                return resp.text();
-              })
-              .then(function (text) {
-                modeResult.textContent = "Mode updated: " + text;
-                loadParams();
-              })
-              .catch(function (err) {
-                modeResult.textContent = "Mode error: " + err.message;
-              });
-          });
-          modeButtonsEl.appendChild(btn);
+    var CUSTOM = ",999=Custom", ROWS = [
+      "color|Color preset|colorpreset|*|1=Normal,2=Colorful,3=Extra colorful,4=Extreme colorful" + CUSTOM,
+      "color|Brightness preset|brightnesspreset|*|1=Low,2=Medium,3=Normal,4=High,5=Extra high,6=Extreme high" + CUSTOM,
+      "color|Motion preset|motionpreset|*|1=Direct,2=Normal,3=Smooth,4=Extra smooth,5=Extreme smooth" + CUSTOM,
+      "color|Red|colorred||1-255", "color|Green|colorgreen||1-255", "color|Blue|colorblue||1-255",
+      "color|Color boost|colorboost||0-255", "color|Boost balance|colorboostbalance||0-100", "color|Boost threshold|colorboostthreshold||0-255",
+      "color|Brightness gain|colorvaluegain||0-500", "color|Minimum brightness|minimumluminosity||0-255",
+      "color|Frame time (ms)|framelength||10..100/5", "color|Smoothing time (ms)|framedelay||10..500/5", "color|Smoothing frames|framesmoothing||0..8",
+      "relay|Connection|ambibackrelaymode|relaymode|1=UDP,2=TCP", "relay|Send directly (faster)|ambibackrelaydirect|relaytodirect|c", "relay|Use Wi-Fi of the LED controller|ambibackrelaywifidirect|relaywifidirect|c",
+      "cam|Speed|camperformance||50 fps,45 fps,40 fps,35 fps,30 fps,25 fps,20 fps",
+      "cam|Resolution|camresolution|camres|0=160 x 120,2=176 x 144,3=240 x 176,4=320 x 240,5=400 x 296",
+      "cam|Zones per side|camdetaillevel||3,5,7,9,11,13,15|same", "cam|Zone depth|caminnerpreset|*|1=Very small,2=Small,3=Normal,4=Large,5=Very large" + CUSTOM,
+      "cam|Smoothing|camsmoothmode|camsmooth|0=Off,1=Low,2=Medium,3=High,255=Custom", "cam|High quality|camhighquality||c",
+      "cam|LEDs off at black screen|camautoonoff||c", "cam|Black screen delay (s)|camautoonoffdelay||5..600",
+      "cam|Red|camcolorcorred|camcolorred|0-255", "cam|Green|camcolorcorgreen|camcolorgreen|0-255", "cam|Blue|camcolorcorblue|camcolorblue|0-255",
+      "cam|Darkest color shown|camcoloractivationthreshold|camactivationthreshold|0-128", "cam|Black removal|camcolorblackremovethreshold|camblackremovethreshold|0-128",
+      "sensor|White balance preset|campreset|*|1=Default,2=Sunny,3=Cloudy,4=Sunny colorful,5=Office,6=Manual" + CUSTOM,
+      "sensor|Exposure preset|camexposurepreset|*|7=Adaptive 1 (raw gamma),1=Adaptive 2 (lens correction),2=Adaptive 3 (default),8=Adaptive 4 (gamma and lens),6=Auto (sensor),3=Manual normal,4=Manual bright,5=Manual very bright" + CUSTOM,
+      "sensor|Mains flicker|camflicker||Auto,50 Hz,60 Hz", "sensor|Adaptive exposure|camadptexp||c", "sensor|Adaptive gain|camadptgain||c",
+      "sensor|Exposure|camaecvalue||0..1200", "sensor|Exposure minimum|camaecminvalue||0..1200", "sensor|Exposure maximum|camaecmaxvalue||0..1200",
+      "sensor|Contrast|camcontrast||-2,-1,0,1,2|same", "sensor|Brightness|cambrightness||-2,-1,0,1,2|same", "sensor|Saturation|camsaturation||-2,-1,0,1,2|same",
+      "sides|Top|sidetopbrightness|topbrightness|0-100", "sides|Right|siderightbrightness|rightbrightness|0-100", "sides|Bottom|sidebottombrightness|bottombrightness|0-100", "sides|Left|sideleftbrightness|leftbrightness|0-100",
+      "smart|Philips Hue|huesupportenabled|huesupport|c", "smart|Hue bridge IP|huebridgeip||t|15", "smart|DreamScreen|dreamscreensupport||c", "smart|Emulate a DreamScreen|dreamscreenemulation||c", "smart|DreamScreen group|dreamscreengroupid|dreamscreengroup|0..8",
+      "net|If Wi-Fi is lost|wififailhandling|wififail|Reconnect,Reconnect then reboot,Reboot",
+      "net|Own access point|deviceapenabled|wifiapenable|c", "net|Access point name|deviceapssid||t|32", "net|Access point password|deviceappass||p|63", "net|Setup window (min)|provisioningtimeoutminutes|provisioningtimeout|1..60",
+      "device|Button function|buttonmode||None,Off,Off / camera,Camera color mode,Camera color preset,Hue on / off,DreamScreen on / off",
+      "device|Serial debug|debugserial||c", "device|Syslog debug|debugsyslog||c", "device|Syslog server|debugsyslogserver||t"
+    ];
+    ROWS.forEach(function (row) {
+      var r = row.split("|"), type = r[4], m = /^(\d+)(-|\.\.)(\d+)(?:\/(\d+))?$/.exec(type), l = document.createElement("label"), e;
+      if (m || /^[ctp]$/.test(type)) {
+        e = document.createElement("input");
+        e.type = m ? (m[2] == "-" ? "range" : "number") : { c: "checkbox", t: "text", p: "password" }[type];
+        if (m) { e.min = m[1]; e.max = m[3]; e.step = m[4] || 1 } else if (type != "c") { e.autocomplete = "off"; e.maxLength = r[5] || 64; if (type == "p") e.minLength = 8 }
+      } else {
+        e = document.createElement("select");
+        type.split(",").forEach(function (t, i) {
+          var o = t.split("=");
+          option(e, r[5] || o[1] ? o[0] : i, o[1] || t);
         });
       }
+      e.name = r[2];
+      if (r[3] == "*") e.dataset.preset = 1; else e.dataset.set = r[3] || r[2];
+      l.append(r[1] + " ", e);
+      document.querySelector("[data-rows=" + r[0] + "]").append(l);
+    });
 
-      function loadStatus() {
-        fetch("/getstatusasjson")
-          .then(function (resp) {
-            if (!resp.ok) throw new Error("HTTP " + resp.status);
-            return resp.json();
-          })
-          .then(function (data) {
-            statusEl.textContent = JSON.stringify(data, null, 2);
-          })
-          .catch(function (err) {
-            statusEl.textContent = "Status error: " + err.message;
-          });
-      }
-
-      function loadParams() {
-        fetch("/getparamatersasjson")
-          .then(function (resp) {
-            if (!resp.ok) throw new Error("HTTP " + resp.status);
-            return resp.json();
-          })
-          .then(function (data) {
-            renderModeButtons(data);
-          })
-          .catch(function (err) {
-            modeButtonsEl.innerHTML = '<span style="color:var(--pico-del-color,#c00)">Error: ' + err.message + "</span>";
-          });
-      }
-
-      refreshBtn.addEventListener("click", function () {
-        loadStatus();
-        loadParams();
+    function load() {
+      return json("/getparamatersasjson").then(function (p) {
+        P = p;
+        var cam = "cammode" in p, bridge = /bridge/i.test(p.devicetype);
+        var has = { cam: cam, amb: !cam, led: !bridge, relay: "ambibackrelayto" in p, smart: "huesupportenabled" in p || "dreamscreensupport" in p };
+        all("[data-if]", function (e) { e.hidden = !has[e.dataset.if] });
+        all("label [name]", function (e) {
+          e.closest("label").hidden = !(e.name in p);
+          if (e.type == "checkbox") e.checked = p[e.name] == 1; else if (e != document.activeElement) e.value = p[e.name];
+        });
+        $("modes").replaceChildren();
+        ["Off", !cam && "Video", has.amb && "Ambient", cam && "Camera", 0, "Demo"].forEach(function (t, i) {
+          if (!t) return;
+          var b = document.createElement("button");
+          b.type = "button";
+          b.textContent = t;
+          b.className = p.ledmode == i ? "on" : "";
+          b.onclick = function () { get("/setcolormode?mode=" + i).then(function () { setTimeout(load, 1500) }); };
+          $("modes").append(b);
+        });
+        if (has.relay && !$("relay").length) {
+          option($("relay"), "", "nobody");
+          if (p.ambibackrelayto) option($("relay"), p.ambibackrelayto, p.ambibackrelayto);
+          $("relay").value = p.ambibackrelayto;
+        }
+        if (cam) points();
+        say("");
+        return status();
       });
+    }
+    function status() {
+      return json("/getstatusasjson").then(function (s) {
+        var kb = function (n) { return Math.round(n / 1024) + " KB" };
+        $("status").textContent = "Mode " + s.modestatus + "\nIP " + s.deviceip + "\nWiFi " + s.wifinetwork + " (" + s.wifirssi + " dBm)\nLED FPS " + s.ledfps +
+          (s.camfps ? "\nCamera FPS " + s.camfps : "") + "\nFree memory " + kb(s.freemem) + (s.freepsram > 0 ? "\nFree with PSRAM " + kb(s.freepsram) : "") +
+          (s.huestatus ? "\nHue " + s.huestatus + " " + s.hueerror : "");
+      });
+    }
 
-      loadStatus();
-      loadParams();
-    })();
+    function points() {
+      var c = P.camerapoint;
+      $("quad").firstChild.setAttribute("points", [0, 1, 3, 2].map(function (i) { return c[i].x + "," + c[i].y }).join(" "));
+      $("points").replaceChildren();
+      ["Top left", "Top right", "Bottom left", "Bottom right"].forEach(function (t, i) {
+        var l = document.createElement("label"), s = document.createElement("span");
+        l.append(t + " x / y (%%)", s);
+        ["x", "y"].forEach(function (a) {
+          var n = document.createElement("input");
+          n.type = "number"; n.min = 0; n.max = 100; n.value = c[i][a];
+          n.setAttribute("aria-label", t + " " + a);
+          n.onchange = function () {
+            if (!n.reportValidity()) return;
+            c[i][a] = n.value;
+            get("/setcamerapoint?point=" + (i + 1) + "&left=" + c[i].x + "&top=" + c[i].y).then(function (r) { say(r.replace(/^\S+: /, "")); points() });
+          };
+          s.append(n);
+        });
+        $("points").append(l);
+      });
+    }
+    function snap() { $("img").src = ($("live").checked && $("camera").open ? "/cam.mjpeg?" : "/cam.jpg?") + Date.now() }
+    function poll() {
+      json("/camdetect").then(function (d) {
+        say(d.message);
+        if (d.state == 1) return setTimeout(poll, 1000);
+        $("detect").disabled = false;
+        load().then(function () { say(d.message); snap() });
+      }).catch(function () { setTimeout(poll, 2000) });
+    }
+
+    $("snap").onclick = snap;
+    $("live").onchange = snap;
+    /* toggle of the inner sections does not bubble; a running stream ends with the new source */
+    $("camera").ontoggle = function () { if (this.open ? !$("img").src || $("live").checked : $("live").checked) snap() };
+    setInterval(function () { if ($("device").open && !document.hidden) status().catch(function () {}) }, 5000);
+    $("detect").onclick = function () {
+      this.disabled = true;
+      json("/camdetect?start=1").then(function (d) {
+        say(d.message);
+        if (d.state == 1) poll(); else $("detect").disabled = false;
+      }, function () { $("detect").disabled = false });
+    };
+    $("color").onchange = function () { get("/setcolor?color=00" + this.value.slice(1)).then(function () { setTimeout(load, 1500) }) };
+    $("search").onclick = function () {
+      say("Searching...");
+      json("/discover").then(function (list) {
+        var r = $("relay");
+        r.length = 1;
+        list.forEach(function (d) { option(r, d.DeviceMAC, d.DeviceName + " (" + d.DeviceIP + ")") });
+        if (P.ambibackrelayto && !list.some(function (d) { return d.DeviceMAC == P.ambibackrelayto })) option(r, P.ambibackrelayto, P.ambibackrelayto);
+        r.value = P.ambibackrelayto;
+        say(list.length + " device(s) found");
+      });
+    };
+    $("relay").onchange = function () { set("relaytarget", this.value) };
+    all("label [name]", function (e) {
+      e.onchange = function () { 
+        if (!e.reportValidity()) return;
+        if (e.dataset.preset) return get("/setpreset?param=set" + e.name + "&value=" + e.value + key()).then(load);
+        set(e.dataset.set || e.name, e.type == "checkbox" ? +e.checked : e.value).catch(function (x) { load().then(function () { say(x.message) }) });
+      };
+    });
+    all("[data-go]", function (b) {
+      b.onclick = function () { if (confirm(b.textContent + "?")) get(b.dataset.go + key()).then(say) };
+    });
+    load();
   </script>
 </body>
 </html>
