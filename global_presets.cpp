@@ -68,7 +68,7 @@ void global::SetBrightnessPreset(int iIndex, bool bEpprom) {
   } else {
     // Load from store EEPROM
     global::m_pLedHelper->SetBrightness(global::m_pEepromHelper->GetSettingByte("Brightness", 255), false);
-    global::m_pLedHelper->SetColorValueGain(global::m_pEepromHelper->GetSettingByte("ColorValueGain", 100), false);
+    global::m_pLedHelper->SetColorValueGain(global::m_pEepromHelper->GetSettingInt("ColorValueGain", 100), false);
   }
 
   _DBGPRINTF(PSTR("global:SetBrightnessPreset to %d\n"), global::m_iBrightnessPreset);
