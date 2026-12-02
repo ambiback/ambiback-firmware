@@ -146,3 +146,26 @@ jobs:
         run: |
           gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1 || gh release create "${GITHUB_REF_NAME}" --title "${GITHUB_REF_NAME}" --generate-notes
           gh release upload "${GITHUB_REF_NAME}" "${{ steps.pkg.outputs.zip }}" --clobber
+
+  # Starts the deploy of the web flasher, so a release or a test build (pull request with the label
+  # test-build) appears there at once instead of with its hourly schedule. Needs the secret
+  # WEB_FLASHER_DISPATCH_TOKEN: a fine-grained token for ambiback/ambiback-web-flasher only, with
+  # "Contents: read and write". Without it the job only logs a notice. Forks never get here.
+  notify-web-flasher:
+    needs: package
+    if: >-
+      startsWith(github.ref, 'refs/tags/v') ||
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       contains(github.event.pull_request.labels.*.name, 'test-build'))
+    runs-on: ubuntu-latest
+    steps:
+      - name: Start the web flasher deploy
+        env:
+          GH_TOKEN: ${{ secrets.WEB_FLASHER_DISPATCH_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::notice::WEB_FLASHER_DISPATCH_TOKEN is not set; the web flasher picks up this build on its hourly schedule"
+            exit 0
+          fi
+          gh api repos/ambiback/ambiback-web-flasher/dispatches -f event_type=firmware-build -F "client_payload[run_id]=${GITHUB_RUN_ID}"
