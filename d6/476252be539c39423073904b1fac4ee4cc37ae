@@ -1,0 +1,25 @@
+AGENTS.md
+  s_d8c324551c803d::t_b1a546b121f1aa 14
+README.md
+  s_d8c324551c803d::t_b1a546b121f1aa 11
+README.de.md
+  s_d8c324551c803d::t_b1a546b121f1aa 11
+globalincludes.h
+  s_d8c324551c803d::t_b1a546b121f1aa 24
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d6476252be539c39423073904b1fac4ee4cc37ae",
+  "prompts": {},
+  "sessions": {
+    "s_d8c324551c803d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ba3b8c4a-8957-4041-b044-40dfa20e570a",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Andre Lorbach <1675286+alorbach@users.noreply.github.com>"
+    }
+  }
+}
