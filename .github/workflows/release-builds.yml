@@ -12,6 +12,8 @@ on:
         description: "Channel written to manifest.json"
         default: "dev"
   pull_request:
+    # labeled: setting test-build on an open pull request builds it at once for the web flasher
+    types: [opened, synchronize, reopened, labeled]
     paths:
       - ".github/workflows/release-builds.yml"
       - "build/**"
@@ -24,7 +26,8 @@ permissions:
   contents: write
 
 concurrency:
-  group: release-builds-${{ github.ref }}
+  # Any other label gets a group of its own, so it neither cancels a running build nor builds
+  group: release-builds-${{ github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'test-build' && format('-label-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 env:
@@ -32,6 +35,8 @@ env:
 
 jobs:
   matrix:
+    # Skips everything for labels other than test-build
+    if: github.event.action != 'labeled' || github.event.label.name == 'test-build'
     runs-on: ubuntu-latest
     outputs:
       devices: ${{ steps.list.outputs.devices }}
