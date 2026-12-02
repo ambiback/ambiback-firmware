@@ -23,6 +23,7 @@ struct DreamScreenPacket
 #define DREAMSCREEN_HEADER_LENGTH 6
 #define DREAMSCREEN_MIN_PACKET_LENGTH 5
 #define DREAMSCREEN_MAX_STRING 16
+#define DREAMSCREEN_SSID_MAX 33        // = WLAN_SSID_MAX, global.h is not included yet
 #define DREAMSCREEN_MAX_GROUPS 16
 #define DREAMSCREEN_MIN_SUBSCRIBERDATA_LENGTH 36
 #define DREAMSCREEN_UDP_PORT 8888
@@ -53,7 +54,8 @@ public:
 
   void SetAddDreamScreenToNetwork(const char* szNetwork); 
   void SetAddDreamScreenToNetwork(const char* szNetwork, int szLen); 
-  inline char* GetAddDreamScreenToNetwork(void) { return m_szAddDreamScreenToNetwork; } 
+  /* Copy of the network name (set by a web request, used by the loop task) */
+  void GetAddDreamScreenToNetwork(char* pszOut, size_t stMax);
   
   inline unsigned long GetLastUpdate() { return m_lLastUpdate; }
   void SetLastUpdate(void);
@@ -84,7 +86,8 @@ private:
   AsyncUDP* m_pAsyncUdp;
   int m_iPort; 
   bool m_bConnected;
-  char* m_szAddDreamScreenToNetwork;
+  portMUX_TYPE m_muxAddNetwork;
+  char m_szAddDreamScreenToNetwork[DREAMSCREEN_SSID_MAX];
   unsigned long m_lLastUpdate;
   byte m_bCurrentFps;           // Save current FPS 
   byte m_bCurrentFramesCtr;     // Counter for current FPS

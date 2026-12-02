@@ -130,7 +130,8 @@ void handleSetAction(AsyncWebServerRequest *request) {
             if (global::m_pLedHelper != NULL) {
               /* Set LED to AMBIENT */
               global::m_pLedHelper->SetChangeLedMode(LED_MODE_AMBIENT); 
-              global::m_pLedHelper->colorBlink(bColorRed, bColorGreen, bColorBlue, 16, true); 
+              /* The blink takes seconds: the LED loop runs it, not async_tcp */
+              global::m_pLedHelper->RequestColorBlink(bColorRed, bColorGreen, bColorBlue);
             }
     
             _DBGPRINTF(PSTR("WebServer: handleSetColorBlink Successfully set Colorcode to %s\n"), strColors.c_str()); 
@@ -1016,11 +1017,14 @@ void handleSetParameter(AsyncWebServerRequest *request) {
           /* Convert to INT and check range */
           int iNew = strValue.toInt(); 
           if (  iNew >= RESOLUTION_MINIDX &&
-                iNew <= RESOLUTION_MAXIDX 
+                iNew <= global::GetCamResolutionMaxIdx()   /* sensor and PSRAM limit */
               ) {
             // Set new Cam resolution
-            global::SetCamResolution(iNew); 
-            strResult = PSTR("Changed resolution to " + strValue);
+            if (global::SetCamResolution(iNew)) {
+              strResult = PSTR("Changed resolution to " + strValue);
+            } else {
+              strResult = PSTR("ERROR, camera did not accept resolution " + strValue);
+            }
           } else {
             strResult = PSTR("ERROR, invalid value " + strValue);
           }
@@ -1773,51 +1777,119 @@ void handleDiscover(AsyncWebServerRequest *request) {
     request->send(r);
     return;
   }
-  char szBuf[2048];
-  UdpServer::RunHttpDiscover(szBuf, sizeof(szBuf));
-  AsyncWebServerResponse *r = request->beginResponse(200, APP_JSON, szBuf);
+  /* Discovery collects UDP answers for some seconds. The handler must not wait in
+     async_tcp (5 s watchdog): it starts the discovery and returns. The chunked response
+     answers RESPONSE_TRY_AGAIN until the time is up; AsyncTCP asks again on every poll
+     (~500 ms). The client sees one request with the same JSON as before. */
+  struct DiscoverJob {
+    char* pszJson = nullptr;
+    size_t stLen = 0;
+    ~DiscoverJob() { free(pszJson); }
+  };
+  auto job = std::make_shared<DiscoverJob>();
+  UdpServer::StartHttpDiscover();
+
+  AsyncWebServerResponse *r = request->beginChunkedResponse(APP_JSON,
+    [job](uint8_t *buffer, size_t maxLen, size_t index) -> size_t {
+      if (job->pszJson == nullptr) {
+        if (!UdpServer::IsHttpDiscoverDone())
+          return RESPONSE_TRY_AGAIN;
+        job->pszJson = (char*) malloc(HTTP_DISCOVER_JSON_MAX);
+        if (job->pszJson == nullptr) {
+          /* No memory: answer with an empty list */
+          static const char szEmpty[] = "[]";
+          if (index >= 2) return 0;
+          size_t stCopy = min(maxLen, (size_t)(2 - index));
+          memcpy(buffer, szEmpty + index, stCopy);
+          return stCopy;
+        }
+        job->stLen = UdpServer::GetHttpDiscoverJson(job->pszJson, HTTP_DISCOVER_JSON_MAX);
+      }
+      if (index >= job->stLen) return 0;
+      size_t stCopy = min(maxLen, job->stLen - index);
+      memcpy(buffer, job->pszJson + index, stCopy);
+      return stCopy;
+    });
   r->addHeader(PSTR("Access-Control-Allow-Origin"), PSTR("*"));
   request->send(r);
 }
 
-// --- 
+// ---
+
+/* Scan results of the asynchronous WiFi scan as JSON, same format as before */
+static void buildScanNetworksJson(String& strJson, int n) {
+  strJson.reserve(32 + (n > 0 ? n * 96 : 0));
+  strJson = F("{\n");
+  if (n <= 0) {
+    _DBGPRINTF(PSTR("WebServer::handleGetScanNetworksAsJson: no networks found (%d)\n"), n);
+  } else {
+    _DBGPRINTF(PSTR("WebServer::handleGetScanNetworksAsJson: %d networks found\n"), n);
+    strJson += F("\t\"networks\":{\n");
+    char szLine[WLAN_SSID_MAX + 96];
+    for (int iIndex = 0; iIndex < n; iIndex++) {
+      String strSsid = WiFi.SSID(iIndex);
+      _DBGPRINTF_ULTRA(PSTR("WebServer::handleGetScanNetworksAsJson: %d SSID %s RSSI %d Encryption: %s \n"),
+        iIndex, strSsid.c_str(), WiFi.RSSI(iIndex), global::GetWifiAuthTxt(WiFi.encryptionType(iIndex)));
+      snprintf_P(szLine, sizeof(szLine), PSTR("\t\t\"%d\":{\n\t\t\t\"SSID\":\"%s\",\n\t\t\t\"RSSI\":\"%d\",\n\t\t\t\"ENC\":\"%d\"\n\t\t}%s"),
+        iIndex, strSsid.c_str(), WiFi.RSSI(iIndex), WiFi.encryptionType(iIndex),
+        (iIndex < n-1 ? ",\n" : "")); /* only add , if other element follows */
+      strJson += szLine;
+    }
+    strJson += F("\t},\n");
+  }
+  strJson += F("\t\"finished\": \"0\"\n}\n");
+}
+
+/* Start an asynchronous scan unless one is running already */
+static void startWifiScanAsync() {
+  int16_t iState = WiFi.scanComplete();
+  if (iState == WIFI_SCAN_RUNNING)
+    return;
+  if (iState >= 0)
+    WiFi.scanDelete();  /* old results, we want a fresh scan */
+  WiFi.scanNetworks(true /* async */);
+}
+
+#define WIFI_SCAN_HTTP_TIMEOUT 15000
 
 void handleGetScanNetworksAsJson(AsyncWebServerRequest *request){
   _DBGPRINTF(PSTR("WebServer::handleGetScanNetworksAsJson: requested %s, start WIFI SCAN\n"), request->url().c_str());
 
-  // Start response
-  AsyncResponseStream *response = request->beginResponseStream(APP_JSON);
-  ADD_CORS_HEADER(response);
-  response->printf_P(PSTR("{\n")); 
-  
-  // WiFi.scanNetworks will return the number of networks found
-  int n = WiFi.scanNetworks();
-  if (n == 0) {
-    _DBGPRINTF(PSTR("WebServer::handleGetScanNetworksAsJson: no networks found\n"));
-  } else {
-    _DBGPRINTF(PSTR("WebServer::handleGetScanNetworksAsJson: %d networks found\n"), n);
-    response->printf_P(PSTR("\t\"networks\":{\n"));
-    for(int iIndex=0; iIndex < n; iIndex++) {
-      _DBGPRINTF_ULTRA(PSTR("WebServer::handleGetScanNetworksAsJson: %d SSID %s RSSI %d Encryption: %s \n"),
-        iIndex,
-        (WiFi.SSID(iIndex) != NULL ? WiFi.SSID(iIndex).c_str() : "%INVALID%"),
-        WiFi.RSSI(iIndex),
-        global::GetWifiAuthTxt(WiFi.encryptionType(iIndex)));
-      
-      response->printf_P(PSTR("\t\t\"%d\":{\n"), iIndex);
-      response->printf_P(PSTR("\t\t\t\"SSID\":\"%s\",\n"), (WiFi.SSID(iIndex) != NULL ? WiFi.SSID(iIndex).c_str() : "%INVALID%") );
-      response->printf_P(PSTR("\t\t\t\"RSSI\":\"%d\",\n"), WiFi.RSSI(iIndex) );
-      response->printf_P(PSTR("\t\t\t\"ENC\":\"%d\"\n"), WiFi.encryptionType(iIndex) );
-      response->printf_P(PSTR("\t\t}"));
-      if (iIndex < n-1) /* only add , if other element follows */
-        response->printf_P(PSTR(",\n"));
-    }
-    response->printf_P(PSTR("\t},\n"));
-  }
-  response->printf_P(PSTR("\t\"finished\": \"0\"\n")); 
-  response->printf_P(PSTR("}\n")); 
+  /* A WiFi scan takes some seconds. It runs asynchronously; the chunked response
+     answers RESPONSE_TRY_AGAIN until the scan is done (AsyncTCP asks again on every
+     poll), so async_tcp is never blocked and the client still gets one answer. */
+  struct ScanJob {
+    String strJson;
+    bool bReady = false;
+    unsigned long timeStart = 0;
+  };
+  auto job = std::make_shared<ScanJob>();
+  job->timeStart = millis();
+  startWifiScanAsync();
 
-  //send the response last
+  AsyncWebServerResponse *response = request->beginChunkedResponse(APP_JSON,
+    [job](uint8_t *buffer, size_t maxLen, size_t index) -> size_t {
+      if (!job->bReady) {
+        int16_t iState = WiFi.scanComplete();
+        if (iState >= 0) {
+          buildScanNetworksJson(job->strJson, iState);
+          WiFi.scanDelete();  /* free the result list */
+        } else if (millis() - job->timeStart > WIFI_SCAN_HTTP_TIMEOUT) {
+          buildScanNetworksJson(job->strJson, 0);
+        } else {
+          /* Another request may have deleted the results: scan again */
+          if (iState == WIFI_SCAN_FAILED)
+            WiFi.scanNetworks(true /* async */);
+          return RESPONSE_TRY_AGAIN;
+        }
+        job->bReady = true;
+      }
+      if (index >= job->strJson.length()) return 0;
+      size_t stCopy = min(maxLen, (size_t)(job->strJson.length() - index));
+      memcpy(buffer, job->strJson.c_str() + index, stCopy);
+      return stCopy;
+    });
+  ADD_CORS_HEADER(response);
   request->send(response);
 }
 
@@ -2058,11 +2130,11 @@ void handleGetLastStatusMessageAsJson(AsyncWebServerRequest *request){
   AsyncResponseStream *response = request->beginResponseStream(APP_JSON);
   ADD_CORS_HEADER(response);
   response->printf_P(PSTR("{\n")); 
-  if (global::m_pWebServer->GetLastStatusMessage() != NULL) {
-    _DBGPRINTF(PSTR("WebServer::handleGetLastStatusMessageAsJson: return status msg %s\n"), global::m_pWebServer->GetLastStatusMessage());
+  char szStatus[WEB_STATUS_MSG_MAX];
+  if (global::m_pWebServer->TakeLastStatusMessage(szStatus, sizeof(szStatus))) {  // also erases it
+    _DBGPRINTF(PSTR("WebServer::handleGetLastStatusMessageAsJson: return status msg %s\n"), szStatus);
 
-    response->printf_P(PSTR("\t%s,\n"), global::m_pWebServer->GetLastStatusMessage());
-    global::m_pWebServer->SetLastStatusMessage(NULL, 0); // erase message
+    response->printf_P(PSTR("\t%s,\n"), szStatus);
   } else {
     response->printf_P(PSTR("\t\"status\":\"\",\n") );
   }

@@ -6,6 +6,7 @@
 
 #define UDP_HEADLEN 8
 #define UDP_CHUNKSIZE 4
+#define HTTP_DISCOVER_JSON_MAX 2048     // Size of the /discover answer
 
 
 class UdpServer {
@@ -21,8 +22,12 @@ public:
 #if defined(ENABLE_RELAY)
     bool SendUdpDiscoverBroadcast(void);
 #endif
-    /** Run discovery: send broadcast, collect replies for ~2.5s, return JSON string (caller frees) */
-    static size_t RunHttpDiscover(char* pszOut, size_t stMax);
+    /** HTTP discovery without blocking: StartHttpDiscover sends the broadcast and collects
+        replies for ~2.5s, IsHttpDiscoverDone tells when the time is up,
+        GetHttpDiscoverJson writes the JSON list into pszOut and returns its length */
+    static void StartHttpDiscover(void);
+    static bool IsHttpDiscoverDone(void);
+    static size_t GetHttpDiscoverJson(char* pszOut, size_t stMax);
     bool SendUdpBroadcast(byte* pbBuf, size_t stBufLen);
     bool SendUdpMessage(byte* pbBuf, size_t stBufLen, IPAddress ip, int iPort);
 

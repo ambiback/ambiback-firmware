@@ -7,14 +7,21 @@ unsigned long timeSerialCheck = 0;
 UdpServer* UdpServer::m_pUdpServer = NULL;
 
 #define HTTP_DISCOVER_MAX 20
-#define HTTP_DISCOVER_STR 48
-static bool s_httpDiscoverActive = false;
+#define HTTP_DISCOVER_TIME 2500         // ms to collect answers
+/* One discovered device. Sizes match the sender's fields (name is cut like before) */
+struct HttpDiscoverEntry {
+  char szName[48];
+  char szId[DEVICE_ID_MAX];
+  char szMac[DEVICE_MAC_MAX];
+  char szIp[16];
+  char szType[32];
+};
+/* Written by the UDP task, read by async_tcp: guarded by s_httpDiscoverMutex */
+static SemaphoreHandle_t s_httpDiscoverMutex = xSemaphoreCreateMutex();
+static volatile bool s_httpDiscoverActive = false;
+static unsigned long s_httpDiscoverStart = 0;
 static byte s_httpDiscoverCount = 0;
-static char s_httpDiscoverName[HTTP_DISCOVER_MAX][HTTP_DISCOVER_STR];
-static char s_httpDiscoverId[HTTP_DISCOVER_MAX][HTTP_DISCOVER_STR];
-static char s_httpDiscoverMac[HTTP_DISCOVER_MAX][HTTP_DISCOVER_STR];
-static char s_httpDiscoverIp[HTTP_DISCOVER_MAX][HTTP_DISCOVER_STR];
-static char s_httpDiscoverType[HTTP_DISCOVER_MAX][HTTP_DISCOVER_STR];
+static HttpDiscoverEntry s_httpDiscover[HTTP_DISCOVER_MAX];
 
 void handleUdpPacket(AsyncUDPPacket packet);
 
@@ -314,24 +321,27 @@ void handleUdpPacket(AsyncUDPPacket packet) {
               json_mac != NULL && json_mac->valuestring != NULL && 
               json_ip != NULL && json_ip->valuestring != NULL) {
 
-          if (s_httpDiscoverActive && s_httpDiscoverCount < HTTP_DISCOVER_MAX) {
-            /* Deduplicate by MAC - devices may respond multiple times to the broadcast */
-            bool bDuplicate = false;
-            for (byte j = 0; j < s_httpDiscoverCount; j++) {
-              if (strcmp(s_httpDiscoverMac[j], json_mac->valuestring) == 0) {
-                bDuplicate = true;
-                break;
+          if (s_httpDiscoverActive && xSemaphoreTake(s_httpDiscoverMutex, pdMS_TO_TICKS(100)) == pdTRUE) {
+            if (s_httpDiscoverActive && s_httpDiscoverCount < HTTP_DISCOVER_MAX) {
+              /* Deduplicate by MAC - devices may respond multiple times to the broadcast */
+              bool bDuplicate = false;
+              for (byte j = 0; j < s_httpDiscoverCount; j++) {
+                if (strncmp(s_httpDiscover[j].szMac, json_mac->valuestring, sizeof(s_httpDiscover[j].szMac) - 1) == 0) {
+                  bDuplicate = true;
+                  break;
+                }
+              }
+              if (!bDuplicate) {
+                HttpDiscoverEntry* pEntry = &s_httpDiscover[s_httpDiscoverCount];
+                snprintf(pEntry->szName, sizeof(pEntry->szName), "%s", json_name->valuestring);
+                snprintf(pEntry->szId, sizeof(pEntry->szId), "%s", json_id->valuestring);
+                snprintf(pEntry->szMac, sizeof(pEntry->szMac), "%s", json_mac->valuestring);
+                snprintf(pEntry->szIp, sizeof(pEntry->szIp), "%s", json_ip->valuestring);
+                snprintf(pEntry->szType, sizeof(pEntry->szType), "%s", (cJSON_IsString(json_type) && json_type->valuestring != NULL ? json_type->valuestring : ""));
+                s_httpDiscoverCount++;
               }
             }
-            if (!bDuplicate) {
-              int idx = s_httpDiscoverCount;
-              snprintf(s_httpDiscoverName[idx], HTTP_DISCOVER_STR, "%s", json_name->valuestring);
-              snprintf(s_httpDiscoverId[idx], HTTP_DISCOVER_STR, "%s", json_id->valuestring);
-              snprintf(s_httpDiscoverMac[idx], HTTP_DISCOVER_STR, "%s", json_mac->valuestring);
-              snprintf(s_httpDiscoverIp[idx], HTTP_DISCOVER_STR, "%s", json_ip->valuestring);
-              snprintf(s_httpDiscoverType[idx], HTTP_DISCOVER_STR, "%s", (cJSON_IsString(json_type) && json_type->valuestring != NULL ? json_type->valuestring : ""));
-              s_httpDiscoverCount++;
-            }
+            xSemaphoreGive(s_httpDiscoverMutex);
           }
 
 #if defined(ENABLE_RELAY)
@@ -443,29 +453,44 @@ void handleUdpPacket(AsyncUDPPacket packet) {
 
 }
 
-size_t UdpServer::RunHttpDiscover(char* pszOut, size_t stMax) {
-  if (!m_pUdpServer || !pszOut || stMax < 32) return 0;
-  s_httpDiscoverActive = true;
-  s_httpDiscoverCount = 0;
+void UdpServer::StartHttpDiscover() {
+  if (!m_pUdpServer || s_httpDiscoverMutex == NULL) return;
+  if (xSemaphoreTake(s_httpDiscoverMutex, pdMS_TO_TICKS(100)) != pdTRUE) return;
+  /* A request during a running discovery joins it */
+  bool bRunning = s_httpDiscoverActive && (millis() - s_httpDiscoverStart) < HTTP_DISCOVER_TIME;
+  if (!bRunning) {
+    s_httpDiscoverCount = 0;
+    s_httpDiscoverStart = millis();
+    s_httpDiscoverActive = true;
+  }
+  xSemaphoreGive(s_httpDiscoverMutex);
 
-  char szMsg[NET_BROADCAST_SIZE];
-  size_t stLen = snprintf_P(szMsg, sizeof(szMsg), PSTR("%s\n"), BROADCAST_DISCOVER_MSG);
-  m_pUdpServer->SendUdpBroadcast((byte*)szMsg, stLen);
+  if (!bRunning) {
+    char szMsg[NET_BROADCAST_SIZE];
+    size_t stLen = snprintf_P(szMsg, sizeof(szMsg), PSTR("%s\n"), BROADCAST_DISCOVER_MSG);
+    m_pUdpServer->SendUdpBroadcast((byte*)szMsg, stLen);
+  }
+}
 
-  vTaskDelay(pdMS_TO_TICKS(2500));
+bool UdpServer::IsHttpDiscoverDone() {
+  return !s_httpDiscoverActive || (millis() - s_httpDiscoverStart) >= HTTP_DISCOVER_TIME;
+}
 
-  s_httpDiscoverActive = false;
-
+size_t UdpServer::GetHttpDiscoverJson(char* pszOut, size_t stMax) {
+  if (!pszOut || stMax < 3) return 0;
   size_t pos = 1;
   pszOut[0] = '[';
-  for (byte i = 0; i < s_httpDiscoverCount; i++) {
-    /* Add only complete entries, keep room for "]" and the terminating zero */
-    char szEntry[6 * HTTP_DISCOVER_STR];
-    int iLen = snprintf_P(szEntry, sizeof(szEntry), PSTR("%s{\"DeviceName\":\"%s\",\"DeviceID\":\"%s\",\"DeviceMAC\":\"%s\",\"DeviceIP\":\"%s\",\"DeviceType\":\"%s\"}"),
-      (i > 0 ? "," : ""), s_httpDiscoverName[i], s_httpDiscoverId[i], s_httpDiscoverMac[i], s_httpDiscoverIp[i], s_httpDiscoverType[i]);
-    if (iLen <= 0 || iLen >= (int)sizeof(szEntry) || pos + iLen + 2 > stMax) break;
-    memcpy(pszOut + pos, szEntry, iLen);
-    pos += iLen;
+  if (s_httpDiscoverMutex != NULL && xSemaphoreTake(s_httpDiscoverMutex, pdMS_TO_TICKS(200)) == pdTRUE) {
+    s_httpDiscoverActive = false;
+    for (byte i = 0; i < s_httpDiscoverCount; i++) {
+      /* Add only complete entries, keep room for "]" and the terminating zero */
+      const HttpDiscoverEntry* pEntry = &s_httpDiscover[i];
+      int iLen = snprintf_P(pszOut + pos, stMax - pos, PSTR("%s{\"DeviceName\":\"%s\",\"DeviceID\":\"%s\",\"DeviceMAC\":\"%s\",\"DeviceIP\":\"%s\",\"DeviceType\":\"%s\"}"),
+        (i > 0 ? "," : ""), pEntry->szName, pEntry->szId, pEntry->szMac, pEntry->szIp, pEntry->szType);
+      if (iLen <= 0 || pos + iLen + 2 > stMax) break;   /* entry did not fit, drop it */
+      pos += iLen;
+    }
+    xSemaphoreGive(s_httpDiscoverMutex);
   }
   pszOut[pos++] = ']';
   pszOut[pos] = '\0';

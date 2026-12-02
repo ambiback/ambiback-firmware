@@ -662,7 +662,9 @@ void global::StartHttpUpdate() {
 # endif
 
   char updarteurl[MAX_URL_SIZE];
-  snprintf_P(updarteurl, MAX_URL_SIZE, PSTR("%s/%s/update.bin"), HTTP_BASE_URL, global::m_pWebServer->GetUpdateVersion() );
+  char szUpdateVersion[WEB_UPDATE_VERSION_MAX];
+  global::m_pWebServer->GetUpdateVersion(szUpdateVersion, sizeof(szUpdateVersion));
+  snprintf_P(updarteurl, MAX_URL_SIZE, PSTR("%s/%s/update.bin"), HTTP_BASE_URL, szUpdateVersion );
   _DBGPRINTF(PSTR(PSTR_GLOBAL "StartHttpUpdate: %s\n"), updarteurl);
 
   // Create Wifi Client
@@ -931,7 +933,11 @@ void global::InitCam() {
     _DBGPRINTF(PSTR("global:InitCam:Camera Status=%#08x(%s) ESP32_DEVICE_TYPE=%d\n"), Camera.lastEspErr, (global::m_bCameraOK ? "OK" : esp_err_to_name(Camera.lastEspErr)), ESP32_DEVICE_TYPE);
   
     // Set configured properties!
-    global::SetCamResolution(global::m_iCamIndex, false);
+    if (global::m_bCameraOK && !global::SetCamResolution(global::m_iCamIndex, false)) {
+      /* The sensor kept its start size: use that index, else TaskCam skips every frame */
+      global::m_iCamIndex = (psramFound() ? 7 /* 800x600 */ : 0 /* 160x120 */);
+      global::errprintf_P(PSTR("global:InitCam:Resolution not accepted, using index %d\n"), global::m_iCamIndex);
+    }
     global::SetCamFreq(global::m_iCamFreq, false);
   # if CAM_SENSOR == CAM_SENSOR_OV3660
     global::SetCamFlicker(global::m_iCamFlicker, false);
@@ -1014,17 +1020,34 @@ int global::GetCamPerformanceFrameTime(void) {
   return iFrameTime;
 }
 
-void global::SetCamResolution(int iIndex, bool bEpprom, bool bStoreVal) {
-  if (iIndex >= RESOLUTION_MINIDX && iIndex <= RESOLUTION_MAXIDX ) {
-    if (bStoreVal)
-      global::m_iCamIndex = iIndex;
+int global::GetCamResolutionMaxIdx(void) {
+  /* Without PSRAM the frame buffers are small (camera starts with 160x120),
+     big frames do not fit. 320x240 is the default and works. */
+  if (!psramFound())
+    return 4;     /* 320x240 */
+# if CAM_SENSOR == CAM_SENSOR_OV2640
+  return 10;      /* OV2640: up to 1600x1200 (UXGA) */
+# else
+  return RESOLUTION_MAXIDX;   /* OV3660: up to 2048x1536 (QXGA) */
+# endif
+}
+
+bool global::SetCamResolution(int iIndex, bool bEpprom, bool bStoreVal) {
+  if (iIndex >= RESOLUTION_MINIDX && iIndex <= global::GetCamResolutionMaxIdx() ) {
     if (!global::m_bCameraOK) {
+      /* Camera starts later, InitCam applies the value */
+      if (bStoreVal)
+        global::m_iCamIndex = iIndex;
       _DBGPRINTF_VERBOSE(PSTR("global:SetCamResolution:Value set but CAMERA NOT INITIATED YET.\n"));
-      return;
+      return true;
     }
     auto newRes = esp32cam::Resolution::find(FRAMESIZE_WIDTH[iIndex], FRAMESIZE_HEIGHT[iIndex]);
     if (esp32cam::Camera.changeResolution(newRes, 0)) {
       _DBGPRINTF(PSTR("global:SetCamResolution:changeResolution SUCCESS INDEX = %d\n"), iIndex);
+      /* Store only after the sensor took the size: TaskCam skips every frame
+         whose size does not match m_iCamIndex */
+      if (bStoreVal)
+        global::m_iCamIndex = iIndex;
 
 # if CAM_SENSOR == CAM_SENSOR_OV3660
       // Correct CLOCK | Increases FPS about 50% !
@@ -1045,12 +1068,14 @@ void global::SetCamResolution(int iIndex, bool bEpprom, bool bStoreVal) {
       // Write to EEPROM
       if (bEpprom)
         global::m_pEepromHelper->SetSettingInt(CAM_INDEX_START, iIndex);
+      return true;
     } else {
-      _DBGPRINTF(PSTR("global:SetCamResolution:Change FAIL\n"));
+      _DBGPRINTF(PSTR("global:SetCamResolution:Change FAIL INDEX = %d\n"), iIndex);
     }
   } else {
-    _DBGPRINTF(PSTR("global:SetCamResolution:INVALID INDEX %d\n"), iIndex);
+    _DBGPRINTF(PSTR("global:SetCamResolution:INVALID INDEX %d (max %d)\n"), iIndex, global::GetCamResolutionMaxIdx());
   }
+  return false;
 }
 int global::GetCamFreqMhz(void) {
   int iMhz = 20;

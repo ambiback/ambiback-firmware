@@ -91,6 +91,7 @@ LEDHelper::LEDHelper() {
   m_bLedMode = LED_MODE_OFF;
   m_bChangeLedMode = false;
   m_bNewLedMode = LED_MODE_OFF;
+  m_uColorBlinkRequest = 0;
 
   m_lLastUpdate = millis();
   m_lVideoTimeout = DEFAULT_LED_TIMEOUT; // 15 seconds default, shoult be configurable
@@ -316,6 +317,12 @@ void LEDHelper::HandleLeds() {
 
     // Perform the change
     this->SetLedMode(m_bNewLedMode);
+  }
+
+  /* Blink requested from outside (web request): runs here, not in async_tcp */
+  uint32_t uBlink = __atomic_exchange_n(&m_uColorBlinkRequest, 0, __ATOMIC_SEQ_CST);
+  if (uBlink & COLORBLINK_PENDING) {
+    this->colorBlink((byte)((uBlink >> 16) & 0xFF), (byte)((uBlink >> 8) & 0xFF), (byte)(uBlink & 0xFF), 16, true);
   }
 
   // Handle Video/Cam/Ambient Modes

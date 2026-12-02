@@ -189,8 +189,8 @@ enum CAMPERF
 
 # define RESOLUTION_MINIDX 0
 # define RESOLUTION_MAXIDX 11
-static int FRAMESIZE_WIDTH[12] = { 160, 128, 176, 240, 320, 400, 640, 800, 1024, 1280, 1600, 2048};
-static int FRAMESIZE_HEIGHT[12] = { 120, 160, 144, 176, 240, 296, 480, 600, 768, 1024, 1200, 1536};
+static const int FRAMESIZE_WIDTH[12] = { 160, 128, 176, 240, 320, 400, 640, 800, 1024, 1280, 1600, 2048};
+static const int FRAMESIZE_HEIGHT[12] = { 120, 160, 144, 176, 240, 296, 480, 600, 768, 1024, 1200, 1536};
 
 # if CAM_SENSOR == CAM_SENSOR_OV2640
 #   define CAM_ADPT_BRIGHTNESS -2
@@ -259,9 +259,12 @@ public:
   static void SetCamPerformance(int iIndex, bool bEpprom);
   inline static int GetCamPerformance(void) { return m_iCamPerformance; };
   static int GetCamPerformanceFrameTime(void);
-  static void SetCamResolution(int iIndex) { global::SetCamResolution(iIndex, true); }; 
-  static void SetCamResolution(int iIndex, bool bEpprom) { global::SetCamResolution(iIndex, bEpprom, true); }; 
-  static void SetCamResolution(int iIndex, bool bEpprom, bool bStoreVal);
+  static bool SetCamResolution(int iIndex) { return global::SetCamResolution(iIndex, true); };
+  static bool SetCamResolution(int iIndex, bool bEpprom) { return global::SetCamResolution(iIndex, bEpprom, true); };
+  /* true if the sensor took the size (or the camera is not started yet) */
+  static bool SetCamResolution(int iIndex, bool bEpprom, bool bStoreVal);
+  /* Largest resolution index for this sensor and memory (PSRAM or not) */
+  static int GetCamResolutionMaxIdx(void);
   inline static int GetCamResolution(void) { return m_iCamIndex; };
   static void SetCamFreq(int iIndex) { global::SetCamFreq(iIndex, true); }; 
   static void SetCamFreq(int iIndex, bool bEpprom);
