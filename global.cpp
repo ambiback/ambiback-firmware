@@ -173,7 +173,7 @@ byte global::m_bWifiFailHandling = WIFI_FAIL_RECONNECT;
 bool global::m_bCameraPrepareOK = false;
 bool global::m_bCameraOK = false;
 int global::m_iCamPerformance = FPS_35;        // Default = 35FPS
-int global::m_iCamIndex = 0;              // Default = 160x120
+int global::m_iCamIndex = CAM_INDEX_DEFAULT; // Default = 160x120 (320x240 on MEGA_CCM)
 # if defined(CAM_XCLK_FREQ)
 int global::m_iCamFreq = CAM_XCLK_FREQ;   // Set propper default based on CAM module!
 # else
@@ -410,7 +410,7 @@ void global::Init() {
   if (PWRLED_PIN >= 0) pinMode(PWRLED_PIN, OUTPUT);
   if (CTLLED_PIN >= 0) pinMode(CTLLED_PIN, OUTPUT);
 #endif
-  pinMode(BTN_PIN, INPUT);
+  pinMode(BTN_PIN, BTN_PIN_MODE);
 
   // Check for PSRAM
   // Disable default-malloc PSRAM redirect: some library/free paths can then free()
@@ -519,6 +519,8 @@ void global::Init() {
   esp_log_level_set("esp_jpg_decode", ESP_LOG_VERBOSE);
 # if CAM_SENSOR == CAM_SENSOR_OV3660
   esp_log_level_set("ov3660", ESP_LOG_INFO/*ESP_LOG_VERBOSE*/);
+# elif CAM_SENSOR == CAM_SENSOR_MEGACCM
+  esp_log_level_set("mega_ccm", ESP_LOG_INFO/*ESP_LOG_VERBOSE*/);
 # else
   esp_log_level_set("ov2640", ESP_LOG_INFO/*ESP_LOG_VERBOSE*/);
 # endif
@@ -887,11 +889,19 @@ bool global::PrepareInitCam() {
     // Force memory on PSRAM!
     m_CamCfg.setJpeg(98);
     //    cfg.setResolution(Resolution::find(2048, 1536)); // MAX
+# if CAM_SENSOR == CAM_SENSOR_MEGACCM
+    m_CamCfg.setResolution(Resolution::find(640, 480));  /* module has no 800x600 */
+# else
     m_CamCfg.setResolution(Resolution::find(800, 600));
+# endif
   } else {
     // Limit on small resolution without PSRAM!
     m_CamCfg.setJpeg(90);
+# if CAM_SENSOR == CAM_SENSOR_MEGACCM
+    m_CamCfg.setResolution(Resolution::find(320, 240));  /* module has no 160x120 */
+# else
     m_CamCfg.setResolution(Resolution::find(160, 120));
+# endif
   }
 
 # if defined(ESP32_EXTRA_DIAG)
@@ -935,7 +945,11 @@ void global::InitCam() {
     // Set configured properties!
     if (global::m_bCameraOK && !global::SetCamResolution(global::m_iCamIndex, false)) {
       /* The sensor kept its start size: use that index, else TaskCam skips every frame */
+# if CAM_SENSOR == CAM_SENSOR_MEGACCM
+      global::m_iCamIndex = (psramFound() ? 6 /* 640x480 */ : 4 /* 320x240 */);
+# else
       global::m_iCamIndex = (psramFound() ? 7 /* 800x600 */ : 0 /* 160x120 */);
+# endif
       global::errprintf_P(PSTR("global:InitCam:Resolution not accepted, using index %d\n"), global::m_iCamIndex);
     }
     global::SetCamFreq(global::m_iCamFreq, false);
@@ -1025,14 +1039,21 @@ int global::GetCamResolutionMaxIdx(void) {
      big frames do not fit. 320x240 is the default and works. */
   if (!psramFound())
     return 4;     /* 320x240 */
-# if CAM_SENSOR == CAM_SENSOR_OV2640
-  return 10;      /* OV2640: up to 1600x1200 (UXGA) */
+# if CAM_SENSOR == CAM_SENSOR_OV2640 || CAM_SENSOR == CAM_SENSOR_MEGACCM
+  return 10;      /* OV2640 and MEGA_CCM: up to 1600x1200 (UXGA) */
 # else
   return RESOLUTION_MAXIDX;   /* OV3660: up to 2048x1536 (QXGA) */
 # endif
 }
 
 bool global::SetCamResolution(int iIndex, bool bEpprom, bool bStoreVal) {
+# if CAM_SENSOR == CAM_SENSOR_MEGACCM
+  /* The module rejects every other size: 320x240, 640x480, 1600x1200 only */
+  if (iIndex != 4 && iIndex != 6 && iIndex != 10) {
+    _DBGPRINTF(PSTR("global:SetCamResolution:INDEX %d not supported by this camera\n"), iIndex);
+    return false;
+  }
+# endif
   if (iIndex >= RESOLUTION_MINIDX && iIndex <= global::GetCamResolutionMaxIdx() ) {
     if (!global::m_bCameraOK) {
       /* Camera starts later, InitCam applies the value */

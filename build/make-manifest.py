@@ -18,6 +18,14 @@ PARTS = [
     (0xE000, "boot_app0.bin"),
     (0x10000, "firmware.bin"),
 ]
+# The ESP32-S3 (and later chips) start the bootloader at 0x0
+BOOTLOADER_OFFSET = {"ESP32": 0x1000, "ESP32-S3": 0x0}
+
+
+def parts_for(chip):
+    if chip not in BOOTLOADER_OFFSET:
+        sys.exit("unknown chip " + chip)
+    return [(BOOTLOADER_OFFSET[chip] if name == "bootloader.bin" else off, name) for off, name in PARTS]
 
 
 def main():
@@ -44,17 +52,18 @@ def main():
         manifest["commit"] = manifest["commit"] or info["commit"]
         if info["version"] != manifest["version"]:
             sys.exit("version mismatch in " + dev["id"])
+        chip = dev.get("chip", "ESP32")
         manifest["devices"][dev["id"]] = {
             "label": dev["label"],
             "define": dev["define"],
-            "chip": "ESP32",
+            "chip": chip,
             "baud": dev["baud"],
             "psram": dev["psram"],
             "buildId": info["buildId"],
             "flash": {"mode": "dio", "freq": "80m", "size": "keep"},
             "parts": [{"offset": off, "path": dev["id"] + "/" + name,
                        "size": info["files"][name]["size"], "sha256": info["files"][name]["sha256"]}
-                      for off, name in PARTS],
+                      for off, name in parts_for(chip)],
             "symbols": dev["id"] + "/symbols.json",
         }
         # Optional line table (docs/crash-symbols.md); schema 1 readers ignore unknown keys

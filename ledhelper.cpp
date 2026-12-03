@@ -38,6 +38,24 @@ static CRGB m_ledsctrl[MAX_CONTROL_LEDS];
 static CRGB* m_pLedFrames;        /* Multideminsional Array keeping last LED Frames for Frame Smoothing*/
 
 static CLEDController *m_controllers[LED_NUMPORTS];
+
+#if defined(ENABLE_VIDEO) && defined(LEDCTRL_PIN_SHARES_USB)
+// The LED pin is a USB pin (ESP32-S3 USB Serial/JTAG). USB stays on for LEDCTRL_USB_WINDOW_MS after
+// the start, and as long as serial data arrived during the last LEDCTRL_USB_KEEP_MS (web flasher,
+// Improv Wi-Fi setup). Then USB goes off and the LED strip takes the pin until the next restart.
+# include "soc/usb_serial_jtag_struct.h"
+# if !defined(LEDCTRL_USB_KEEP_MS)
+#   define LEDCTRL_USB_KEEP_MS 60000
+# endif
+static volatile unsigned long s_lUsbLastRx = 0;
+static bool s_bLedPortAttached = false;
+# if ARDUINO_USB_MODE && ARDUINO_USB_CDC_ON_BOOT
+static void onUsbSerialRx(void*, esp_event_base_t, int32_t, void*) {
+  s_lUsbLastRx = millis();
+  if (s_lUsbLastRx == 0) s_lUsbLastRx = 1;
+}
+# endif
+#endif
 static CRGB* m_pLeds[4];
 static int m_pLedCount[4];
 static LEDHelper* pStaticLedhelper = NULL;       // Local LED Helper
@@ -204,7 +222,16 @@ void LEDHelper::InitLeds() {
 
   // Create LED Controllers
 #ifdef ENABLE_VIDEO
+# if defined(LEDCTRL_PIN_SHARES_USB)
+  /* USB stays usable after the start, AttachSharedUsbLedPort() adds the strip later */
+  m_controllers[LED_PRT1IDX]  = NULL;
+#   if ARDUINO_USB_MODE && ARDUINO_USB_CDC_ON_BOOT
+  Serial.onEvent(ARDUINO_HW_CDC_RX_EVENT, onUsbSerialRx);
+#   endif
+  _DBGPRINTF(PSTR(PSTR_LED "InitLeds: LED pin %d is a USB pin, USB stays on for %d ms\n"), LEDCTRL_PIN, LEDCTRL_USB_WINDOW_MS);
+# else
   m_controllers[LED_PRT1IDX]  = &FastLED.addLeds<WS2812B, LEDCTRL_PIN, GRB>(m_leds1, MAX_LEDS);
+# endif
 # ifdef USE_HAS_SECOND_PORT
   if (LEDCTRL_PIN_SEC >= 0)
     m_controllers[LED_PRT2IDX]  = &FastLED.addLeds<WS2812B, LEDCTRL_PIN_SEC, GRB>(m_leds2, MAX_LEDS);
@@ -293,8 +320,31 @@ void LEDHelper::EnableTaskFadeOut() {
   }
 }
 
+void LEDHelper::AttachSharedUsbLedPort() {
+#if defined(ENABLE_VIDEO) && defined(LEDCTRL_PIN_SHARES_USB)
+  if (s_bLedPortAttached)
+    return;
+  unsigned long lNow = millis();
+  if (lNow < LEDCTRL_USB_WINDOW_MS)
+    return;
+  if (s_lUsbLastRx != 0 && (lNow - s_lUsbLastRx) < LEDCTRL_USB_KEEP_MS)
+    return;   /* Someone talks to the device over USB */
+  if (this->GetShowLedActive())
+    return;   /* The LED task is inside FastLED.show(), try again next loop */
+
+  global::dbgprintf(PSTR(PSTR_LED "AttachSharedUsbLedPort: USB off, LED strip takes pin %d\n"), LEDCTRL_PIN);
+  Serial.flush();
+  Serial.end();
+  USB_SERIAL_JTAG.conf0.usb_pad_enable = 0;   /* Release D-/D+ from the USB PHY */
+  m_controllers[LED_PRT1IDX] = &FastLED.addLeds<WS2812B, LEDCTRL_PIN, GRB>(m_leds1, MAX_LEDS);
+  s_bLedPortAttached = true;
+#endif
+}
+
 void LEDHelper::HandleLeds() {
   unsigned long timeNow = 0;
+
+  this->AttachSharedUsbLedPort();
 
   if (timeFPSCheck == 0) {
     timeFPSCheck = millis() + 1000;

@@ -174,6 +174,9 @@ enum CAMPERF
 # elif CAM_SENSOR == CAM_SENSOR_OV3660
 # define BLACKDETECT_DEFAULT 2        // Lower default for OV3660
 # define BLACKACTTHRESHOLD_DEFAULT 15 // Lower default for OV3660
+# elif CAM_SENSOR == CAM_SENSOR_MEGACCM
+# define BLACKDETECT_DEFAULT 3        // Same as OV2640 until tested on hardware
+# define BLACKACTTHRESHOLD_DEFAULT 20 //
 # endif
 # define BLACKREMTHRESHOLD_DEFAULT 5
 # define BLACK_AUTOONOFFSECONDS 15
@@ -191,6 +194,12 @@ enum CAMPERF
 # define RESOLUTION_MAXIDX 11
 static const int FRAMESIZE_WIDTH[12] = { 160, 128, 176, 240, 320, 400, 640, 800, 1024, 1280, 1600, 2048};
 static const int FRAMESIZE_HEIGHT[12] = { 120, 160, 144, 176, 240, 296, 480, 600, 768, 1024, 1200, 1536};
+# if CAM_SENSOR == CAM_SENSOR_MEGACCM
+// The module only knows 320x240, 640x480 and 1600x1200 of the sizes above
+#   define CAM_INDEX_DEFAULT 4      // 320x240
+# else
+#   define CAM_INDEX_DEFAULT 0      // 160x120
+# endif
 
 # if CAM_SENSOR == CAM_SENSOR_OV2640
 #   define CAM_ADPT_BRIGHTNESS -2
@@ -219,6 +228,21 @@ static const int FRAMESIZE_HEIGHT[12] = { 120, 160, 144, 176, 240, 296, 480, 600
 #   define CAM_ADPT_GAIN_MAX 6
 #   define CAM_ADPT_GAIN_MAX_LOW 2
 #   define CAM_ADPT_GAIN_MAX_HIGH 9
+# elif CAM_SENSOR == CAM_SENSOR_MEGACCM
+// The module runs its own auto exposure. Exposure value and gain ceiling cannot be set,
+// manual gain is 0..6 (see esp32cam sensor_compat.cpp). Values are start values for hardware tests.
+#   define CAM_ADPT_BRIGHTNESS 0
+#   define CAM_ADPT_AEC_MIN 128
+#   define CAM_ADPT_AEC_MAX 336
+#   define CAM_ADPT_DEFAULT_MODE  CAM_exp_adaptive
+#   define WHITEACTTHRESHOLD_LOW_DEFAULT 160
+#   define WHITEACTTHRESHOLD_HIGH_DEFAULT 224
+#   define WHITEACTTHRESHOLD_DEFAULT 184
+#   define CAM_ADPT_GAIN_DEFAULT 3
+#   define CAM_ADPT_GAIN_MIN 0
+#   define CAM_ADPT_GAIN_MAX 6
+#   define CAM_ADPT_GAIN_MAX_LOW 2
+#   define CAM_ADPT_GAIN_MAX_HIGH 6
 # else
 #   error "Please select sensor type"
 # endif

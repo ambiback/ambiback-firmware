@@ -138,8 +138,9 @@ def main():
     shutil.copyfile(os.path.join(build_dir, SKETCH_NAME + ".ino.elf"), elf)
 
     tools = os.path.join(args.data_dir, "packages", "esp32", "tools")
-    nm = find_one(os.path.join(tools, "**", "bin", "xtensa-esp32-elf-nm*"))
-    addr2line = find_one(os.path.join(tools, "**", "bin", "xtensa-esp32-elf-addr2line*"))
+    prefix = {"ESP32": "xtensa-esp32-elf", "ESP32-S3": "xtensa-esp32s3-elf"}[dev.get("chip", "ESP32")]
+    nm = find_one(os.path.join(tools, "**", "bin", prefix + "-nm*"))
+    addr2line = find_one(os.path.join(tools, "**", "bin", prefix + "-addr2line*"))
     run([sys.executable, os.path.join(HERE, "make-symbols.py"), "--elf", elf, "--nm", nm,
          "--addr2line", addr2line, "--out", os.path.join(dest, "symbols.json"),
          "--lines-out", os.path.join(dest, "lines.json"),
@@ -147,7 +148,8 @@ def main():
 
     files = {name: {"size": os.path.getsize(os.path.join(dest, name)), "sha256": sha256(os.path.join(dest, name))}
              for name in ("bootloader.bin", "partitions.bin", "boot_app0.bin", "firmware.bin")}
-    info = {"device": dev["id"], "label": dev["label"], "define": dev["define"], "version": version,
+    info = {"device": dev["id"], "label": dev["label"], "define": dev["define"], "chip": dev.get("chip", "ESP32"),
+            "version": version,
             "buildId": args.build_id, "commit": args.commit, "core": core, "fqbn": fqbn, "files": files}
     with open(os.path.join(dest, "buildinfo.json"), "w", encoding="utf-8") as f:
         json.dump(info, f, indent=2)

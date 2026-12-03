@@ -21,7 +21,7 @@
 #define AMBIBACK_MAJOR 0
 #define AMBIBACK_MINOR 5
 #define AMBIBACK_BUILD 231
-#define AMBIBACK_VERSION "0.5.234"
+#define AMBIBACK_VERSION "0.5.235"
 
 // Build information, shown in the web UI footer and in /getparamatersasjson.
 // The USB flasher sets AMBIBACK_BUILD_ID with a compiler flag (date, time and git commit).
@@ -96,6 +96,8 @@
 #define ESP32_M5ST_CAM_TIMER_X 34
 // ESP32 AmbiBack LED Module (M5STACK Atom Lite Module)
 #define ESP32_AMBIBACK_LEDV1 35
+// ESP32-S3 M5STACK Unit CamS3-5MP (U174-B) Module
+#define ESP32_M5ST_CAMS3_5MP 36
 
 // PIN Defines for different camera modules
 #define TTGO_T_CAMERA_MIC_V16 100
@@ -106,10 +108,13 @@
 #define M5_ESP32CAM 200
 #define M5_ESP32CAM_X 201
 #define M5_ESP32CAM_TIMER_X 202
+#define M5_UNIT_CAMS3 203
 
 // Camera Sensor definces
 #define CAM_SENSOR_OV2640 1
 #define CAM_SENSOR_OV3660 2
+// Camera module with its own image processor (M5Stack Unit CamS3-5MP "PY260"), esp32-camera driver MEGA_CCM
+#define CAM_SENSOR_MEGACCM 3
 
 // Define which module to build 
 #ifndef ESP32_DEVICE_TYPE
@@ -126,6 +131,7 @@
 // # define ESP32_DEVICE_TYPE ESP32_M5ST_ATOMMATRIX
 // # define ESP32_DEVICE_TYPE ESP32_AMBIBACK_LEDV1
 // # define ESP32_DEVICE_TYPE ESP32_M5ST_CAM_TIMER_X
+// # define ESP32_DEVICE_TYPE ESP32_M5ST_CAMS3_5MP
 #endif
 #pragma BUILD for ESP32_DEVICE_TYPE
 
@@ -677,6 +683,47 @@ WTFNESS NOT TESTED
 # define ESP32_DEBUG_LEVEL  ESP_LOG_VERBOSE
 /**/
 
+#elif ESP32_DEVICE_TYPE == ESP32_M5ST_CAMS3_5MP // ESP32-S3 M5STACK Unit CamS3-5MP + 8MB PSRAM Module!
+// https://docs.m5stack.com/en/unit/Unit_CamS3-5MP
+      // Product features
+# define ENABLE_VIDEO       // LED strip on the Grove port (G20), see LEDCTRL_PIN_SHARES_USB
+# define ENABLE_CAM         // Enable CAM Module
+# define ENABLE_HUE         // Enable HUE Support
+# define ENABLE_SERIAL_INPUT    /* Enable Serial INPUT commands */
+# define ENABLE_DBLRBT_WPS  // Enable double reboot WPS mode, needed of no BUTTON is connected!
+# define DISABLE_BLUETOOTH  // Disable Bluetooth for memory release
+
+# define PWRLED_PIN 14      // Internal LED, active low
+# define PWRLED_PIN_ON LOW
+# define PWRLED_PIN_OFF HIGH
+# define CTLLED_PIN -1
+# define BTN_PIN 0          // G0 on the download header: no button on the module, a jumper to GND works as button
+# define BTN_PIN_MODE INPUT_PULLUP
+# define BTN_STATE_ON 0     // 0 means PUSHED (G0 to GND)
+# define BTN_STATE_OFF 1    // 1 means NOT PUSHED
+# define IRRECV_PIN -1      // IR disabled
+
+# define CAM_BUFFER_COUNT     2
+# define CAM_BUFFER_COUNT_MAX 5
+# define CAM_SENSOR           CAM_SENSOR_MEGACCM
+# define CAM_VFLIP            0
+# define CAM_HMIRROR          0
+# define ESP32_CUSTOM_CAM     M5_UNIT_CAMS3
+# include "globaldefinesttgo.h" // Include extra PIN defines!
+
+// The Grove port carries the USB lines (G19 = D-, G20 = D+). The LED strip takes G20 only after
+// LEDCTRL_USB_WINDOW_MS, so the web flasher can reach the device over USB right after a restart.
+# define LEDCTRL_PIN 20     // G20 Grove Interface pin (USB D+)
+# define LEDCTRL_PIN_SEC -1 //
+# define LEDCTRL_PIN_SHARES_USB
+# define LEDCTRL_USB_WINDOW_MS 10000
+
+# define DEVICE_NAME "AmbiBack CAM Controller"
+# define AMBIBACK_NAME "AmbiBack_Cam_5s3_Controller"
+# define NETWORK_NAME "ambibackcam"
+# define SHORTCUT_NAME "AmbiBack Cam"
+# define HTTP_BASE_URL AMBIBACK_FIRMWARE_BASE_URL "/m5cams3"
+
 #elif ESP32_DEVICE_TYPE == ESP32_M5ST_ATOMLITE // ESP32 M5Stack Atom Lite Module! 
 # define ENABLE_VIDEO       /* Enable VIDEO Mode (LED Controller) */
 # define ENABLE_TCP         /* Enable TCP Service  */
@@ -871,6 +918,8 @@ UNKNOWN BOARD
 # define AMBIBACK_DEVICE_DEFINE "ESP32_M5ST_CAM_X"
 #elif ESP32_DEVICE_TYPE == ESP32_M5ST_CAM_TIMER_X
 # define AMBIBACK_DEVICE_DEFINE "ESP32_M5ST_CAM_TIMER_X"
+#elif ESP32_DEVICE_TYPE == ESP32_M5ST_CAMS3_5MP
+# define AMBIBACK_DEVICE_DEFINE "ESP32_M5ST_CAMS3_5MP"
 #elif ESP32_DEVICE_TYPE == ESP32_M5ST_ATOMLITE
 # define AMBIBACK_DEVICE_DEFINE "ESP32_M5ST_ATOMLITE"
 #elif ESP32_DEVICE_TYPE == ESP32_M5ST_ATOMMATRIX
@@ -885,6 +934,11 @@ UNKNOWN BOARD
 // Define DISABLE_IMPROV_SERIAL to leave it out.
 #if !defined(DISABLE_IMPROV_SERIAL)
 # define ENABLE_IMPROV_SERIAL
+#endif
+
+// pinMode of the button pin (a device without pull-up resistor on the button pin sets INPUT_PULLUP)
+#if !defined(BTN_PIN_MODE)
+# define BTN_PIN_MODE INPUT
 #endif
 
 #if defined(ENABLE_CAM)

@@ -11,6 +11,13 @@
 #   endif
 # endif
 
+// USB CDC of the ESP32-S3 (Serial = HWCDC) has no baud rate
+# if ARDUINO_USB_MODE && ARDUINO_USB_CDC_ON_BOOT
+#   define SERIAL_UPDATE_BAUD(x) ((void)(x))
+# else
+#   define SERIAL_UPDATE_BAUD(x) Serial.updateBaudRate(x)
+# endif
+
 // Static helpers
 
 SerialHelper::SerialHelper(){
@@ -113,24 +120,24 @@ void SerialHelper::checkSerial() {
           Serial.flush(); 
           if (global::GetSerialEnabled()) {
             global::SetSerialEnabled(false);
-            Serial.updateBaudRate(MAX_SERIAL_RATE);
+            SERIAL_UPDATE_BAUD(MAX_SERIAL_RATE);
             global::SetSerialEnabled(true);
             global::SetSerialConnected(true);
           } else {
             // Begin default Serial rate
-            Serial.updateBaudRate(MAX_SERIAL_RATE);
+            SERIAL_UPDATE_BAUD(MAX_SERIAL_RATE);
           }
         } else if ( strcmp(szCmd, "ENDLEDDATA") == 0) {
           // Flush existing buffer
           Serial.flush(); 
           if (global::GetSerialEnabled()) {
             global::SetSerialEnabled(false);
-            Serial.updateBaudRate(DEFAULT_SERIAL_RATE);// Begin default Serial rate
+            SERIAL_UPDATE_BAUD(DEFAULT_SERIAL_RATE);// Begin default Serial rate
             global::SetSerialEnabled(true);
             global::SetSerialConnected(false); 
           } else {
             // Begin default Serial rate
-            Serial.updateBaudRate(DEFAULT_SERIAL_RATE);// Begin default Serial rate
+            SERIAL_UPDATE_BAUD(DEFAULT_SERIAL_RATE);// Begin default Serial rate
           }
         } else if ( strcmp(szCmd, "LEDDATA") == 0) {
           // --- HANDLE LEDDATA REQUEST

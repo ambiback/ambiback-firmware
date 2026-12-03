@@ -41,6 +41,8 @@ public:
 
     // Declare helper functions
     void InitLeds();
+    /* Devices whose LED pin is also a USB pin: takes the pin once the USB window is over */
+    void AttachSharedUsbLedPort();
     inline unsigned long GetLastUpdate() { return m_lLastUpdate; }
     inline void SetLastUpdate() { m_lLastUpdate = millis(); }
 
