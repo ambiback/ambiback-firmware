@@ -39,8 +39,11 @@
 #define AMBIBACK_CORE_VERSION AMBIBACK_STRINGIFY(ARDUINO_ESP32_GIT_DESC)
 
 // Base URL for firmware updates. Override it with a compiler flag for your own update server.
+// The default is the firmware catalog that the ambiback-ui deploy publishes on GitHub Pages
+// from the GitHub releases: <base>/<device>/index.json and <base>/<device>/<version>/update.bin.
+// http:// and https:// both work; https is not checked against a certificate.
 #ifndef AMBIBACK_FIRMWARE_BASE_URL
-#define AMBIBACK_FIRMWARE_BASE_URL "http://firmware.ambiback.com/firmware/esp32"
+#define AMBIBACK_FIRMWARE_BASE_URL "https://ambiback.github.io/ambiback-ui/firmware/esp32"
 #endif
 
 // Seed for the generated access point password (32-bit value).

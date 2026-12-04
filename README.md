@@ -66,7 +66,7 @@ You need the Arduino IDE or `arduino-cli` with ESP32 board support, plus Node.js
 
 These values can be overridden as compiler flags:
 
-- `AMBIBACK_FIRMWARE_BASE_URL`: base address for firmware updates. The device path is appended automatically. The availability of the default server is not guaranteed, so set your own address for your own builds.
+- `AMBIBACK_FIRMWARE_BASE_URL`: base address for firmware updates. The device path is appended automatically. The default is the firmware catalog on GitHub Pages (`https://ambiback.github.io/ambiback-ui/firmware/esp32`), which the ambiback-ui deploy builds from the GitHub releases. For your own builds, set your own address.
 - `AMBIBACK_SYSLOG_SERVER`: IP address of the syslog server. Empty by default, and it can also be set on the device.
 - `AMBIBACK_AP_PASSWORD_SEED`: 32-bit seed for the generated access point password, defined in `globalincludes.h`. The default `0x0000FFFF` keeps the password of existing devices. For your own builds, set your own value, do not commit it, and use the same value in AmbiBack Manager.
 

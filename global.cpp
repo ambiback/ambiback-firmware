@@ -15,6 +15,7 @@
 #include <stdarg.h>
 #include <new>  // For std::nothrow
 #include <HTTPClient.h>
+#include <WiFiClientSecure.h>
 #include "ambiHTTPUpdate.h"
 
 // ESP32 Includes
@@ -669,14 +670,15 @@ void global::StartHttpUpdate() {
   snprintf_P(updarteurl, MAX_URL_SIZE, PSTR("%s/%s/update.bin"), HTTP_BASE_URL, szUpdateVersion );
   _DBGPRINTF(PSTR(PSTR_GLOBAL "StartHttpUpdate: %s\n"), updarteurl);
 
-  // Create Wifi Client
-  WiFiClient updateclient;
-  updateclient.setTimeout(12000 / 1000); // 5 seconds timeout only!:) 
-  
-  /*    // Create Secure Wifi Client
-    WiFiClientSecure updateclient;
-    updateclient.setCACert(rootCACertificate);
-    updateclient.setTimeout(12000 / 1000); // timeout argument is defined in seconds for setTimeout */
+  // The update server may use https (GitHub Pages only answers https). The certificate is
+  // not checked: the device has no CA store, same trust as the plain http download before.
+  WiFiClient plainclient;
+  WiFiClientSecure secureclient;
+  bool bSecure = strncmp_P(updarteurl, PSTR("https:"), 6) == 0;
+  if (bSecure)
+    secureclient.setInsecure();
+  WiFiClient& updateclient = bSecure ? (WiFiClient&)secureclient : plainclient;
+  updateclient.setTimeout(12000 / 1000); // timeout argument is defined in seconds
 
   // Firmware update running!
   global::SetFirmwareRunning( true );

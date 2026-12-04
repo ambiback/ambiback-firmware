@@ -174,3 +174,23 @@ jobs:
             exit 0
           fi
           gh api repos/ambiback/ambiback-web-flasher/dispatches -f event_type=firmware-build -F "client_payload[run_id]=${GITHUB_RUN_ID}"
+
+  # Starts the ambiback-ui deploy after a release, so the new version appears in the firmware
+  # catalog on GitHub Pages (https://ambiback.github.io/ambiback-ui/firmware/) at once. The
+  # devices update from there. Needs the secret UI_DISPATCH_TOKEN: a fine-grained token for
+  # ambiback/ambiback-ui only, with "Contents: read and write". Without it the job only logs a
+  # notice and the catalog follows with the scheduled deploy of ambiback-ui.
+  notify-ui:
+    needs: package
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Start the ambiback-ui deploy
+        env:
+          GH_TOKEN: ${{ secrets.UI_DISPATCH_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::notice::UI_DISPATCH_TOKEN is not set; the firmware catalog picks up this release with the scheduled ambiback-ui deploy"
+            exit 0
+          fi
+          gh api repos/ambiback/ambiback-ui/dispatches -f event_type=firmware-release -F "client_payload[tag]=${GITHUB_REF_NAME}"

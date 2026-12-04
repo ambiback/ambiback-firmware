@@ -47,7 +47,7 @@ void handleGetProvisioningAsJson(AsyncWebServerRequest *request);
 #endif
 void handleDiscover(AsyncWebServerRequest *request);
 void handleGetScanNetworksAsJson(AsyncWebServerRequest *request);
-void HandlePausedRequests();   /* main loop: answers paused /discover and scan requests */
+void HandlePausedRequests();   /* main loop: answers paused /discover, scan and firmware index requests */
 void handleGetLastStatusMessageAsJson(AsyncWebServerRequest *request);
 void handleUpdate(AsyncWebServerRequest *request);
 void handleUpdateUpload(AsyncWebServerRequest *request, String filename, size_t index, uint8_t *data, size_t len, bool final);
