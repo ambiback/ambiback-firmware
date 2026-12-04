@@ -1,0 +1,35 @@
+AGENTS.md
+  s_54f531fd4de56f::t_d21c8afd9a4e94 14
+AmbiBack.Controller.ino
+  s_54f531fd4de56f::t_bed92fe8d7a798 729-736,738-741
+README.de.md
+  s_54f531fd4de56f::t_7a5b5e8db85667 11
+README.md
+  s_54f531fd4de56f::t_38e05d37c70512 11
+global.cpp
+  s_54f531fd4de56f::t_fa3090c6e0c446 94
+global.h
+  s_54f531fd4de56f::t_72ad93c5b612a0 81,840-842,1044
+globalincludes.h
+  s_54f531fd4de56f::t_50229099ef1b78 24
+huehelper.cpp
+  s_54f531fd4de56f::t_d890b185110a80 92
+huehelper.h
+  s_54f531fd4de56f::t_a092922316ddb6 103-105,204
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2f5f7ef88922a329d211c95654fc6b02b22c1a61",
+  "prompts": {},
+  "sessions": {
+    "s_54f531fd4de56f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "346fd317-1320-479f-a90d-1f78cc929425",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Andre Lorbach <1675286+alorbach@users.noreply.github.com>"
+    }
+  }
+}
