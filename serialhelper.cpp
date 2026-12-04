@@ -66,7 +66,9 @@ void SerialHelper::checkSerial() {
         /* New command: start at the beginning of szCmd (after %LEDDATA iIdx is far past it) */
         iIdx = 0;
         bFound = false;
-        
+        /* The command must arrive within SERIAL_CMD_TIMEOUT from its "%", not from the first byte that was waiting */
+        timeCmdData = millis();
+
         // Set to invalid byte!
         do {
             // Read Byte in Loop with Timeout!
