@@ -30,6 +30,13 @@ Frame::~Frame() {
   }
 }
 
+uint64_t
+Frame::getTimestampUs() const {
+  if (m_fb == nullptr) return 0;
+  // The driver sets it from esp_timer_get_time() when the frame starts
+  return (uint64_t)m_fb->timestamp.tv_sec * 1000000ULL + (uint64_t)m_fb->timestamp.tv_usec;
+}
+
 void
 Frame::releaseFb() {
   if (m_fb != nullptr) {
