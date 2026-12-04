@@ -11,7 +11,7 @@
 - **RELAY Mode**: Forwards LED data to other AmbiBack devices
 - **DEMO Mode**: Test/demo functionality
 
-**Current Version**: 0.5.237
+**Current Version**: 0.5.238
 
 ### Multibuild Project
 

@@ -25,7 +25,10 @@ Config::Config()
   m_cfg->pixel_format = PIXFORMAT_RGB565;
   m_cfg->frame_size = FRAMESIZE_QQVGA;
   m_cfg->fb_count = 2;
-  m_cfg->grab_mode = CAMERA_GRAB_LATEST;
+  // The frame buffers form a queue: TaskCam gets every frame in sensor order and at an even
+  // pace, so the LED transitions stay smooth. CAMERA_GRAB_LATEST skips frames whenever the
+  // processing takes a little longer, which makes the LEDs jerky. Same as the AmbiBack fork.
+  m_cfg->grab_mode = CAMERA_GRAB_WHEN_EMPTY;
 }
 
 Config::~Config() {
