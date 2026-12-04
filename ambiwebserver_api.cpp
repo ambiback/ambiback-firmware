@@ -6,6 +6,8 @@
 #include "ambiwebserver.h"
 #include "ambiwebserver_handlers.h"
 #include "udpserver.h"
+#include <list>
+#include <mutex>
 
 #include "esp_wifi.h"
 #include "esp_heap_caps.h"
@@ -1769,6 +1771,49 @@ void handleGetStatusAsJson(AsyncWebServerRequest *request){
   request->send(response);
 }
 
+/* Requests that wait for a result (UDP discovery, WiFi scan) are paused with
+   request->pause() and answered from the main loop (HandlePausedRequests, called by
+   AmbiWebServer::handleClient). The handler returns at once, so async_tcp is never
+   blocked (5 s watchdog).
+
+   Do not wait with a chunked response that answers RESPONSE_TRY_AGAIN: with
+   ESPAsyncWebServer 3.9 (ASYNCWEBSERVER_USE_CHUNK_INFLIGHT) every poll that sends
+   nothing uses up an in-flight credit, and only acks of sent data give one back. After
+   the headers and two polls the response is never asked again: the client gets the
+   headers and then nothing (/discover and /getscannetworksasjson in 0.5.234/0.5.235). */
+enum PausedKind : uint8_t { PAUSED_DISCOVER, PAUSED_SCAN };
+struct PausedRequest {
+  AsyncWebServerRequestPtr pRequest;
+  PausedKind kind;
+  unsigned long timeStart;
+};
+#define PAUSED_REQUESTS_MAX 8
+static std::list<PausedRequest> s_pausedRequests;
+static std::mutex s_pausedMutex;
+
+/* Pauses the request until HandlePausedRequests answers it. False if too many wait. */
+static bool pauseRequest(AsyncWebServerRequest *request, PausedKind kind) {
+  std::lock_guard<std::mutex> lock(s_pausedMutex);
+  if (s_pausedRequests.size() >= PAUSED_REQUESTS_MAX)
+    return false;
+  s_pausedRequests.push_back({ request->pause(), kind, millis() });
+  return true;
+}
+
+static void sendPausedJson(AsyncWebServerRequestPtr& pRequest, int iCode, const String& strJson) {
+  if (auto request = pRequest.lock()) {
+    AsyncWebServerResponse *r = request->beginResponse(iCode, APP_JSON, strJson);
+    r->addHeader(PSTR("Access-Control-Allow-Origin"), PSTR("*"));
+    request->send(r);
+  }
+}
+
+static void sendBusyJson(AsyncWebServerRequest *request, const char* pszJson) {
+  AsyncWebServerResponse *r = request->beginResponse(503, APP_JSON, pszJson);
+  r->addHeader(PSTR("Access-Control-Allow-Origin"), PSTR("*"));
+  request->send(r);
+}
+
 void handleDiscover(AsyncWebServerRequest *request) {
   _DBGPRINTF(PSTR("WebServer: handleDiscover: requested %s\n"), request->url().c_str());
   if (UdpServer::m_pUdpServer == NULL) {
@@ -1777,41 +1822,11 @@ void handleDiscover(AsyncWebServerRequest *request) {
     request->send(r);
     return;
   }
-  /* Discovery collects UDP answers for some seconds. The handler must not wait in
-     async_tcp (5 s watchdog): it starts the discovery and returns. The chunked response
-     answers RESPONSE_TRY_AGAIN until the time is up; AsyncTCP asks again on every poll
-     (~500 ms). The client sees one request with the same JSON as before. */
-  struct DiscoverJob {
-    char* pszJson = nullptr;
-    size_t stLen = 0;
-    ~DiscoverJob() { free(pszJson); }
-  };
-  auto job = std::make_shared<DiscoverJob>();
+  /* Discovery collects UDP answers for some seconds; the answer follows from the main
+     loop. Start it first, so the loop cannot answer with the end of an older run. */
   UdpServer::StartHttpDiscover();
-
-  AsyncWebServerResponse *r = request->beginChunkedResponse(APP_JSON,
-    [job](uint8_t *buffer, size_t maxLen, size_t index) -> size_t {
-      if (job->pszJson == nullptr) {
-        if (!UdpServer::IsHttpDiscoverDone())
-          return RESPONSE_TRY_AGAIN;
-        job->pszJson = (char*) malloc(HTTP_DISCOVER_JSON_MAX);
-        if (job->pszJson == nullptr) {
-          /* No memory: answer with an empty list */
-          static const char szEmpty[] = "[]";
-          if (index >= 2) return 0;
-          size_t stCopy = min(maxLen, (size_t)(2 - index));
-          memcpy(buffer, szEmpty + index, stCopy);
-          return stCopy;
-        }
-        job->stLen = UdpServer::GetHttpDiscoverJson(job->pszJson, HTTP_DISCOVER_JSON_MAX);
-      }
-      if (index >= job->stLen) return 0;
-      size_t stCopy = min(maxLen, job->stLen - index);
-      memcpy(buffer, job->pszJson + index, stCopy);
-      return stCopy;
-    });
-  r->addHeader(PSTR("Access-Control-Allow-Origin"), PSTR("*"));
-  request->send(r);
+  if (!pauseRequest(request, PAUSED_DISCOVER))
+    sendBusyJson(request, "[]");
 }
 
 // ---
@@ -1855,42 +1870,82 @@ static void startWifiScanAsync() {
 void handleGetScanNetworksAsJson(AsyncWebServerRequest *request){
   _DBGPRINTF(PSTR("WebServer::handleGetScanNetworksAsJson: requested %s, start WIFI SCAN\n"), request->url().c_str());
 
-  /* A WiFi scan takes some seconds. It runs asynchronously; the chunked response
-     answers RESPONSE_TRY_AGAIN until the scan is done (AsyncTCP asks again on every
-     poll), so async_tcp is never blocked and the client still gets one answer. */
-  struct ScanJob {
-    String strJson;
-    bool bReady = false;
-    unsigned long timeStart = 0;
-  };
-  auto job = std::make_shared<ScanJob>();
-  job->timeStart = millis();
-  startWifiScanAsync();
+  /* A WiFi scan takes some seconds. It runs asynchronously; the answer follows from
+     the main loop (HandlePausedRequests), the client still gets one answer. */
+  startWifiScanAsync();   /* first, so the loop cannot answer with older results */
+  if (!pauseRequest(request, PAUSED_SCAN))
+    sendBusyJson(request, "{\n\t\"finished\": \"0\"\n}\n");
+}
 
-  AsyncWebServerResponse *response = request->beginChunkedResponse(APP_JSON,
-    [job](uint8_t *buffer, size_t maxLen, size_t index) -> size_t {
-      if (!job->bReady) {
-        int16_t iState = WiFi.scanComplete();
-        if (iState >= 0) {
-          buildScanNetworksJson(job->strJson, iState);
-          WiFi.scanDelete();  /* free the result list */
-        } else if (millis() - job->timeStart > WIFI_SCAN_HTTP_TIMEOUT) {
-          buildScanNetworksJson(job->strJson, 0);
-        } else {
-          /* Another request may have deleted the results: scan again */
-          if (iState == WIFI_SCAN_FAILED)
-            WiFi.scanNetworks(true /* async */);
-          return RESPONSE_TRY_AGAIN;
-        }
-        job->bReady = true;
+/* Answers paused requests whose result is ready. Called from the main loop.
+   Picks the answers under the lock and sends them after it, so a handler in async_tcp
+   never waits for a send. */
+void HandlePausedRequests() {
+  struct Answer { AsyncWebServerRequestPtr pRequest; int iCode; String strJson; };
+  std::list<Answer> answers;
+  {
+    std::lock_guard<std::mutex> lock(s_pausedMutex);
+    if (s_pausedRequests.empty())
+      return;
+
+    /* Drop requests whose client went away */
+    s_pausedRequests.remove_if([](const PausedRequest& p) { return p.pRequest.expired(); });
+
+    bool bDiscoverWaiting = false, bScanWaiting = false;
+    for (const PausedRequest& p : s_pausedRequests) {
+      if (p.kind == PAUSED_DISCOVER) bDiscoverWaiting = true;
+      else bScanWaiting = true;
+    }
+
+    /* Discovery: every waiting request joined the same run, they all get its list */
+    if (bDiscoverWaiting && UdpServer::IsHttpDiscoverDone()) {
+      String strJson = F("[]");
+      char *pszJson = (char*) malloc(HTTP_DISCOVER_JSON_MAX);
+      if (pszJson != NULL) {
+        if (UdpServer::GetHttpDiscoverJson(pszJson, HTTP_DISCOVER_JSON_MAX) > 0)
+          strJson = pszJson;
+        free(pszJson);
       }
-      if (index >= job->strJson.length()) return 0;
-      size_t stCopy = min(maxLen, (size_t)(job->strJson.length() - index));
-      memcpy(buffer, job->strJson.c_str() + index, stCopy);
-      return stCopy;
-    });
-  ADD_CORS_HEADER(response);
-  request->send(response);
+      for (PausedRequest& p : s_pausedRequests)
+        if (p.kind == PAUSED_DISCOVER) answers.push_back({ p.pRequest, 200, strJson });
+      s_pausedRequests.remove_if([](const PausedRequest& p) { return p.kind == PAUSED_DISCOVER; });
+    }
+
+    /* WiFi scan: all waiting requests share the results; a request that waited too long
+       gets an empty list */
+    if (bScanWaiting) {
+      int16_t iState = WiFi.scanComplete();
+      if (iState >= 0) {
+        String strJson;
+        buildScanNetworksJson(strJson, iState);
+        WiFi.scanDelete();  /* free the result list */
+        for (PausedRequest& p : s_pausedRequests)
+          if (p.kind == PAUSED_SCAN) answers.push_back({ p.pRequest, 200, strJson });
+        s_pausedRequests.remove_if([](const PausedRequest& p) { return p.kind == PAUSED_SCAN; });
+      } else {
+        unsigned long timeNow = millis();
+        /* Results were deleted or the scan failed: scan again, at most once a second */
+        static unsigned long s_timeScanRetry = 0;
+        if (iState == WIFI_SCAN_FAILED && timeNow - s_timeScanRetry > 1000) {
+          s_timeScanRetry = timeNow;
+          WiFi.scanNetworks(true /* async */);
+        }
+        auto timedOut = [timeNow](const PausedRequest& p) {
+          return p.kind == PAUSED_SCAN && timeNow - p.timeStart > WIFI_SCAN_HTTP_TIMEOUT;
+        };
+        String strEmpty;
+        for (PausedRequest& p : s_pausedRequests) {
+          if (!timedOut(p)) continue;
+          if (strEmpty.length() == 0) buildScanNetworksJson(strEmpty, 0);
+          answers.push_back({ p.pRequest, 200, strEmpty });
+        }
+        s_pausedRequests.remove_if(timedOut);
+      }
+    }
+  }
+
+  for (Answer& a : answers)
+    sendPausedJson(a.pRequest, a.iCode, a.strJson);
 }
 
 #if defined(ENABLE_WIFI_AP)
