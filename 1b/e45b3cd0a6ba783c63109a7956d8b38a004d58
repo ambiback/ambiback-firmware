@@ -1,0 +1,29 @@
+global.cpp
+  s_45037309813716::t_da527ebd2351fa 406-410
+  s_45037309813716::t_521000bdfad052 26,504-508
+  s_45037309813716::t_6eaf1444ceaf92 509
+README.md
+  s_45037309813716::t_521000bdfad052 11
+README.de.md
+  s_45037309813716::t_521000bdfad052 11
+AGENTS.md
+  s_45037309813716::t_521000bdfad052 14
+globalincludes.h
+  s_45037309813716::t_521000bdfad052 24
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1be45b3cd0a6ba783c63109a7956d8b38a004d58",
+  "prompts": {},
+  "sessions": {
+    "s_45037309813716": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0b97a488-c6a4-461c-8f69-7487a2375bee",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Andre Lorbach <1675286+alorbach@users.noreply.github.com>"
+    }
+  }
+}
