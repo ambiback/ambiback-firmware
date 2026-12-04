@@ -543,7 +543,8 @@ Estimated savings: 5-15 KB.
 
 ### OTA Updates
 - Web interface: `/update` endpoint
-- HTTP server: `http://firmware.ambiback.com/firmware/...`
+- Update server: `https://ambiback.github.io/ambiback-ui/firmware/esp32/<device>/` (`index.json`, `<version>/update.bin`). The ambiback-ui deploy builds it from the GitHub releases (v0.5.231 and later) and adds `firmware/releases.json` with the release notes. A tag push (`v*`) starts that deploy (`notify-ui` job, secret `UI_DISPATCH_TOKEN`).
+- `/autoupdate?version=` downloads over https without a certificate check (`WiFiClientSecure::setInsecure`). `/getfirmwareindex` is fetched in the main loop (paused request), never in async_tcp.
 - Automatic version checking
 - Rollback on failure
 

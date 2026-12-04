@@ -66,7 +66,7 @@ Voraussetzungen sind die Arduino IDE oder `arduino-cli` mit ESP32-Board-Unterst�
 
 Diese Werte lassen sich als Compiler-Flag überschreiben:
 
-- `AMBIBACK_FIRMWARE_BASE_URL`: Basisadresse für Firmware-Updates. Der Gerätepfad wird automatisch angehängt. Die Verfügbarkeit des Standardservers ist nicht zugesichert, setze für eigene Builds daher eine eigene Adresse.
+- `AMBIBACK_FIRMWARE_BASE_URL`: Basisadresse für Firmware-Updates. Der Gerätepfad wird automatisch angehängt. Standard ist der Firmware-Katalog auf GitHub Pages (`https://ambiback.github.io/ambiback-ui/firmware/esp32`), den das Deploy von ambiback-ui aus den GitHub-Releases baut. Setze für eigene Builds eine eigene Adresse.
 - `AMBIBACK_SYSLOG_SERVER`: IP-Adresse des Syslog-Servers. Standardmäßig leer, der Wert lässt sich auch im Gerät setzen.
 - `AMBIBACK_AP_PASSWORD_SEED`: 32-Bit-Startwert für das erzeugte Access-Point-Passwort, definiert in `globalincludes.h`. Der Standard `0x0000FFFF` behält das Passwort bestehender Geräte bei. Setze für eigene Builds einen eigenen Wert, checke ihn nicht ein und verwende im AmbiBack Manager denselben Wert.
 

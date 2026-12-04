@@ -389,35 +389,6 @@ void handleAutoUpdate(AsyncWebServerRequest *request) {
 #endif
 }
 
-void handleGetFirmwareIndex(AsyncWebServerRequest *request) {
-  _DBGPRINTF(PSTR("handleGetFirmwareIndex: fetch %s/index.json\n"), HTTP_BASE_URL);
-  HTTPClient http;
-  String url = String(HTTP_BASE_URL) + F("/index.json");
-  http.begin(url);
-  /* Runs in async_tcp (5 s watchdog): never wait long for the server */
-  http.setConnectTimeout(1500);
-  http.setTimeout(2000);
-  int httpCode = http.GET();
-  if (httpCode == HTTP_CODE_OK && http.getSize() > 32768) {
-    httpCode = HTTP_CODE_PAYLOAD_TOO_LARGE;   /* do not load a huge answer into the heap */
-  }
-  if (httpCode == HTTP_CODE_OK) {
-    String payload = http.getString();
-    http.end();
-    AsyncResponseStream *response = request->beginResponseStream(APP_JSON, payload.length());
-    response->addHeader(PSTR("Access-Control-Allow-Origin"), PSTR("*"));
-    response->print(payload);
-    request->send(response);
-  } else {
-    http.end();
-    char szErr[64];
-    snprintf_P(szErr, sizeof(szErr), PSTR("{\"error\":\"HTTP %d\"}\n"), httpCode);
-    AsyncWebServerResponse *r = request->beginResponse(502, APP_JSON, szErr);
-    r->addHeader(PSTR("Access-Control-Allow-Origin"), PSTR("*"));
-    request->send(r);
-  }
-}
-
 void handleUpdateStatus(AsyncWebServerRequest *request) {
   _DBGPRINTF_ULTRA(PSTR("handleUpdateStatus: ENTER\n"));
 

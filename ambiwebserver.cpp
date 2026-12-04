@@ -327,7 +327,7 @@ const char* rootCACertificate PROGMEM = \
 "-----END CERTIFICATE-----\n";
 
 void AmbiWebServer::handleClient() {
-  HandlePausedRequests();   /* answers /discover and /getscannetworksasjson */
+  HandlePausedRequests();   /* answers /discover, /getscannetworksasjson and /getfirmwareindex */
   _yield(); 
 }
 

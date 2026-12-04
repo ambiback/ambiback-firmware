@@ -6,6 +6,7 @@
 #include "ambiwebserver.h"
 #include "ambiwebserver_handlers.h"
 #include "udpserver.h"
+#include <HTTPClient.h>
 #include <list>
 #include <mutex>
 
@@ -1771,7 +1772,7 @@ void handleGetStatusAsJson(AsyncWebServerRequest *request){
   request->send(response);
 }
 
-/* Requests that wait for a result (UDP discovery, WiFi scan) are paused with
+/* Requests that wait for a result (UDP discovery, WiFi scan, firmware index) are paused with
    request->pause() and answered from the main loop (HandlePausedRequests, called by
    AmbiWebServer::handleClient). The handler returns at once, so async_tcp is never
    blocked (5 s watchdog).
@@ -1781,7 +1782,7 @@ void handleGetStatusAsJson(AsyncWebServerRequest *request){
    nothing uses up an in-flight credit, and only acks of sent data give one back. After
    the headers and two polls the response is never asked again: the client gets the
    headers and then nothing (/discover and /getscannetworksasjson in 0.5.234/0.5.235). */
-enum PausedKind : uint8_t { PAUSED_DISCOVER, PAUSED_SCAN };
+enum PausedKind : uint8_t { PAUSED_DISCOVER, PAUSED_SCAN, PAUSED_FWINDEX };
 struct PausedRequest {
   AsyncWebServerRequestPtr pRequest;
   PausedKind kind;
@@ -1867,6 +1868,46 @@ static void startWifiScanAsync() {
 
 #define WIFI_SCAN_HTTP_TIMEOUT 15000
 
+/* Firmware versions of the update server (<HTTP_BASE_URL>/index.json). The server answers
+   over https (GitHub Pages); the TLS handshake can take seconds, so the main loop fetches
+   it (HandlePausedRequests), never async_tcp. */
+void handleGetFirmwareIndex(AsyncWebServerRequest *request) {
+  _DBGPRINTF(PSTR("handleGetFirmwareIndex: fetch %s/index.json
+"), HTTP_BASE_URL);
+  if (!pauseRequest(request, PAUSED_FWINDEX))
+    sendBusyJson(request, "{\"error\":\"busy\"}
+");
+}
+
+/* Loads <HTTP_BASE_URL>/index.json. Main loop only: waits for the network. */
+static void fetchFirmwareIndex(int& iCode, String& strJson) {
+  HTTPClient http;
+  String url = String(HTTP_BASE_URL) + F("/index.json");
+  if (!http.begin(url)) {   /* https: the certificate is not checked (no CA store) */
+    iCode = 502;
+    strJson = F("{\"error\":\"bad url\"}
+");
+    return;
+  }
+  http.setConnectTimeout(4000);
+  http.setTimeout(4000);
+  int httpCode = http.GET();
+  if (httpCode == HTTP_CODE_OK && http.getSize() > 32768) {
+    httpCode = HTTP_CODE_PAYLOAD_TOO_LARGE;   /* do not load a huge answer into the heap */
+  }
+  if (httpCode == HTTP_CODE_OK) {
+    iCode = 200;
+    strJson = http.getString();
+  } else {
+    char szErr[64];
+    snprintf_P(szErr, sizeof(szErr), PSTR("{\"error\":\"HTTP %d\"}
+"), httpCode);
+    iCode = 502;
+    strJson = szErr;
+  }
+  http.end();
+}
+
 void handleGetScanNetworksAsJson(AsyncWebServerRequest *request){
   _DBGPRINTF(PSTR("WebServer::handleGetScanNetworksAsJson: requested %s, start WIFI SCAN\n"), request->url().c_str());
 
@@ -1883,6 +1924,7 @@ void handleGetScanNetworksAsJson(AsyncWebServerRequest *request){
 void HandlePausedRequests() {
   struct Answer { AsyncWebServerRequestPtr pRequest; int iCode; String strJson; };
   std::list<Answer> answers;
+  std::list<AsyncWebServerRequestPtr> fwIndexWaiting;
   {
     std::lock_guard<std::mutex> lock(s_pausedMutex);
     if (s_pausedRequests.empty())
@@ -1894,8 +1936,12 @@ void HandlePausedRequests() {
     bool bDiscoverWaiting = false, bScanWaiting = false;
     for (const PausedRequest& p : s_pausedRequests) {
       if (p.kind == PAUSED_DISCOVER) bDiscoverWaiting = true;
-      else bScanWaiting = true;
+      else if (p.kind == PAUSED_SCAN) bScanWaiting = true;
+      else if (p.kind == PAUSED_FWINDEX) fwIndexWaiting.push_back(p.pRequest);
     }
+    /* Firmware index: fetched below, outside the lock, so new requests can still pause */
+    if (!fwIndexWaiting.empty())
+      s_pausedRequests.remove_if([](const PausedRequest& p) { return p.kind == PAUSED_FWINDEX; });
 
     /* Discovery: every waiting request joined the same run, they all get its list */
     if (bDiscoverWaiting && UdpServer::IsHttpDiscoverDone()) {
@@ -1946,6 +1992,14 @@ void HandlePausedRequests() {
 
   for (Answer& a : answers)
     sendPausedJson(a.pRequest, a.iCode, a.strJson);
+
+  if (!fwIndexWaiting.empty()) {
+    int iCode = 502;
+    String strJson;
+    fetchFirmwareIndex(iCode, strJson);
+    for (AsyncWebServerRequestPtr& p : fwIndexWaiting)
+      sendPausedJson(p, iCode, strJson);
+  }
 }
 
 #if defined(ENABLE_WIFI_AP)
