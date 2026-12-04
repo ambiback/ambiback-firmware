@@ -89,6 +89,7 @@ HueHelper::HueHelper(){
   this->SetHueDtlsConnected(false); 
   m_bCurrentFramesCtr = 0; 
   m_bCurrentFps = 0; 
+  m_timeCurrentFps = 0;
   m_bCurrentFpsSkip = 0;       
   m_bCurrentFramesSkipCtr = 0; 
   m_bNewLedData = false;

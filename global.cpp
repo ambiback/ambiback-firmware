@@ -91,6 +91,7 @@ bool global::m_bUltraDebugEnabled = ESP32_ULTRA_DEBUG_ENABLED;
 
 // Frame Package Counter variables
 byte global::m_bCurrentPkts = 0;            // Received Pkts/s
+unsigned long global::m_timeCurrentPkts = 0; // millis() of the last m_bCurrentPkts update
 byte global::m_bCurrentPktsDropped = 0;     // Dropped Pkts/s
 byte global::m_bCurrentFramesCtr = 0;       // Counter for received packets
 byte global::m_bCurrentDroppedCtr = 0;      // Counter for dropped packets
