@@ -1,0 +1,35 @@
+globalincludes.h
+  s_45037309813716::t_51292ae4fc4ff0 42-44,46
+global.cpp
+  s_45037309813716::t_51292ae4fc4ff0 18,673-681
+ambiwebserver.cpp
+  s_45037309813716::t_d61d91554d6c35 330
+AGENTS.md
+  s_45037309813716::t_aadccca63f7cfe 546-547
+.github/workflows/release-builds.yml
+  s_45037309813716::t_0285561fdebd6a 177-196
+README.de.md
+  s_45037309813716::t_aadccca63f7cfe 69
+ambiwebserver_handlers.h
+  s_45037309813716::t_8f303f802175f2 50
+ambiwebserver_api.cpp
+  s_45037309813716::t_8f303f802175f2 9,1775,1785,1819,1871-1910,1927,1939-1940,1942-1944,1995-2002
+README.md
+  s_45037309813716::t_aadccca63f7cfe 69
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "761ba39176bffe77f0bd11832ea992a23b630412",
+  "prompts": {},
+  "sessions": {
+    "s_45037309813716": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0b97a488-c6a4-461c-8f69-7487a2375bee",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Andre Lorbach <1675286+alorbach@users.noreply.github.com>"
+    }
+  }
+}
