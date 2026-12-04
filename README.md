@@ -9,7 +9,7 @@ It is the core of the [AmbiBack project](https://github.com/ambiback). [AmbiBack
 ## Status
 
 - Version in the source: 0.5.235.
-- All 13 device types compile with Arduino ESP32 core 3.3.6, the version used by [AmbiBack Flasher](https://github.com/ambiback/ambiback-flasher). Core 2.0.8 also builds all 13 types. Other core versions have not been tested.
+- All 14 device types compile with Arduino ESP32 core 3.3.7, the version used by [AmbiBack Flasher](https://github.com/ambiback/ambiback-flasher). Core 2.0.8 builds the 13 classic ESP32 types; the M5Stack Unit CamS3 5MP (ESP32-S3) needs core 3.x. Other core versions have not been tested.
 - **The firmware has not been tested on real hardware since the migration.**
 - AmbiBack devices have not been on sale for around five years. This repository is for DIY use and further development, with no product support. More at [ambiback.de](https://www.ambiback.de/).
 

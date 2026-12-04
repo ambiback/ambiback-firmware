@@ -1,6 +1,6 @@
 {
   "_comment": "Device types built by CI (.github/workflows/release-builds.yml). Same table as ambiback-flasher CDeviceHelper.cs. board3/arduinoBoard: ESP32 core 3.x; board2/arduinoBoard2: core 1.x/2.x (empty: needs core 3.x). chip: ESP32 when missing, ESP32-S3 has its bootloader at 0x0. fqbnOptions not offered by a board are dropped at build time.",
-  "core": "3.3.6",
+  "core": "3.3.7",
   "devices": [
     {
       "id": "bridge",
