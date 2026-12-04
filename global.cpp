@@ -23,6 +23,7 @@
 #include "esp_ota_ops.h"
 #include "esp_system.h"
 #include "esp_heap_caps.h"
+#include "mbedtls/platform.h"
 #include <esp_task_wdt.h>
 #include "esp_wps.h"
 #include <GeneralUtils.h>
@@ -402,6 +403,11 @@ void global::printEspMemUsage(const char* pszSource, const char* pszFunc) {
   );
 }
 
+/* Memory for mbedTLS: PSRAM first, internal RAM only if PSRAM is full. */
+static void* tlsCalloc(size_t n, size_t size) {
+  return heap_caps_calloc_prefer(n, size, 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+}
+
 void global::Init() {
   // Init Random number generator
   esp_random();
@@ -494,6 +500,12 @@ void global::Init() {
 
   _DBGPRINTF(PSTR(PSTR_GLOBAL "Init InternalID='0x%s' Mac='0x%s' PSRAM: %s\n"),
                       global::m_deviceid, global::m_deviceidmac, psramFound() ? "YES" : "NO");
+
+  /* TLS (firmware catalog, https update, Hue) takes about 45 KB per connection. The
+     Arduino core lets mbedTLS use internal RAM only, where a camera device has 40-55 KB
+     free, so the handshake often failed ("HTTP -1"). With PSRAM its memory comes from there. */
+  if (psramFound())
+    mbedtls_platform_set_calloc_free(tlsCalloc, free);
 
   // Init Syslog APP Name
   snprintf_P(m_DebugSyslogAppName, STR_IPNAME_MAX, PSTR("AMBIBACK_%s"), global::GetDeviceID() );
