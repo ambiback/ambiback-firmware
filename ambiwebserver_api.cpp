@@ -1872,11 +1872,9 @@ static void startWifiScanAsync() {
    over https (GitHub Pages); the TLS handshake can take seconds, so the main loop fetches
    it (HandlePausedRequests), never async_tcp. */
 void handleGetFirmwareIndex(AsyncWebServerRequest *request) {
-  _DBGPRINTF(PSTR("handleGetFirmwareIndex: fetch %s/index.json
-"), HTTP_BASE_URL);
+  _DBGPRINTF(PSTR("handleGetFirmwareIndex: fetch %s/index.json\n"), HTTP_BASE_URL);
   if (!pauseRequest(request, PAUSED_FWINDEX))
-    sendBusyJson(request, "{\"error\":\"busy\"}
-");
+    sendBusyJson(request, "{\"error\":\"busy\"}\n");
 }
 
 /* Loads <HTTP_BASE_URL>/index.json. Main loop only: waits for the network. */
@@ -1885,8 +1883,7 @@ static void fetchFirmwareIndex(int& iCode, String& strJson) {
   String url = String(HTTP_BASE_URL) + F("/index.json");
   if (!http.begin(url)) {   /* https: the certificate is not checked (no CA store) */
     iCode = 502;
-    strJson = F("{\"error\":\"bad url\"}
-");
+    strJson = F("{\"error\":\"bad url\"}\n");
     return;
   }
   http.setConnectTimeout(4000);
@@ -1900,8 +1897,7 @@ static void fetchFirmwareIndex(int& iCode, String& strJson) {
     strJson = http.getString();
   } else {
     char szErr[64];
-    snprintf_P(szErr, sizeof(szErr), PSTR("{\"error\":\"HTTP %d\"}
-"), httpCode);
+    snprintf_P(szErr, sizeof(szErr), PSTR("{\"error\":\"HTTP %d\"}\n"), httpCode);
     iCode = 502;
     strJson = szErr;
   }
