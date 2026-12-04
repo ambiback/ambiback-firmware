@@ -100,7 +100,9 @@ public:
     void SetHueDtlsPrepared(bool bNew) {m_bHueDtlsPrepared = bNew; } 
     inline bool GetHueDtlsPrepared() {return m_bHueDtlsPrepared; }
     byte GetCurrentFps() { return m_bCurrentFps; }
-    void SetCurrentFps(byte bNew) { m_bCurrentFps = bNew; }
+    void SetCurrentFps(byte bNew) { m_bCurrentFps = bNew; m_timeCurrentFps = millis(); }
+    /* millis() of the last SetCurrentFps: lets the loop clear the rate once Hue stops sending */
+    unsigned long GetCurrentFpsTime() { return m_timeCurrentFps; }
     byte GetCurrentFramesCtr() { return m_bCurrentFramesCtr; }
     void SetCurrentFramesCtr(byte bNew) { m_bCurrentFramesCtr = bNew; }
     void IncrementCurrentFramesCtr() { m_bCurrentFramesCtr++; }
@@ -199,6 +201,7 @@ private:
     bool m_bHueDtlsPrepared; 
     bool m_bHueDtlsConnected; 
     byte m_bCurrentFps;           // Save current FPS 
+    unsigned long m_timeCurrentFps; // millis() of the last m_bCurrentFps update
     byte m_bCurrentFramesCtr;     // Counter for current FPS
     byte m_bCurrentFpsSkip;       // Save Frame Skip FPS
     byte m_bCurrentFramesSkipCtr; // Counter for Skip FPS

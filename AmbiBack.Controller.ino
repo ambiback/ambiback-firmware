@@ -726,12 +726,19 @@ beginLoop:
     vTaskList(sztasklist);
     _DBGPRINTF(PSTR("Task  State   Prio    Stack    Num\n%s"), sztasklist);
 */
-    // Reset Counters
-    global::SetCurrentPkts(0);
-    global::SetCurrentPktsDropped(0);
+    /* Clear the rates only when they went stale. They are recalculated once a
+       second while data flows (packets: on arrival, Hue: in its task), so a
+       reset here at a fixed time made /getstatusasjson report 0 for up to a
+       second every 5 seconds although frames kept coming. */
+    if ((millis() - global::GetCurrentPktsTime()) > FPS_STALE_TIME) {
+      global::SetCurrentPkts(0);
+      global::SetCurrentPktsDropped(0);
+    }
 #if defined(ENABLE_HUE)
-    global::m_pHueHelper->SetCurrentFps(0); 
-    global::m_pHueHelper->SetCurrentFpsSkip(0); 
+    if ((millis() - global::m_pHueHelper->GetCurrentFpsTime()) > FPS_STALE_TIME) {
+      global::m_pHueHelper->SetCurrentFps(0); 
+      global::m_pHueHelper->SetCurrentFpsSkip(0); 
+    }
 #endif
   }
 /* --- --- --- */

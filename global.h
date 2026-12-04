@@ -78,6 +78,7 @@ enum RELAYMODES
 
 // Other Helper constants
 #define DIAG_DEBUG_OUTPUT_TIME 5000 // Output diagnostic data every 5 seconds
+#define FPS_STALE_TIME 2000 // Net and Hue rates not recalculated for this long are reported as 0
 #define SYS_FREEMEM_CHECK_TIME 5000 // Check Free Memory every 5 seconds
 #define SYS_FREEMEM_MIN 20          // This is the minimum amount of FREE memory we need to operate!
 #define SYS_FREEMEM_OTA_MIN 40      // This is the minimum amount of FREE memory we need to perform OTA with own task!
@@ -836,7 +837,9 @@ public:
 
   /* Frame Counter helper functions */ 
   inline static byte GetCurrentPkts() { return m_bCurrentPkts; }
-  inline static void SetCurrentPkts(byte bNew) { m_bCurrentPkts = bNew; }
+  inline static void SetCurrentPkts(byte bNew) { m_bCurrentPkts = bNew; m_timeCurrentPkts = millis(); }
+  /* millis() of the last SetCurrentPkts: lets the loop clear the rate once no packets arrive */
+  inline static unsigned long GetCurrentPktsTime() { return m_timeCurrentPkts; }
   inline static byte GetCurrentPktsDropped() { return m_bCurrentPktsDropped; }
   inline static void SetCurrentPktsDropped(byte bNew) { m_bCurrentPktsDropped = bNew; }
   inline static byte GetCurrentFramesCtr() { return m_bCurrentFramesCtr; }
@@ -1038,6 +1041,7 @@ private:
 
   // Frame Package Counter variables
   static byte m_bCurrentPkts;            // Received Pkts/s
+  static unsigned long m_timeCurrentPkts; // millis() of the last m_bCurrentPkts update
   static byte m_bCurrentPktsDropped;     // Dropped Pkts/s
   static byte m_bCurrentFramesCtr;       // Counter for received packets
   static byte m_bCurrentDroppedCtr;      // Counter for dropped packets
