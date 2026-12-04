@@ -9,7 +9,12 @@
 #endif
 
 // Unofficial API to read Voltage VDD
+#if CONFIG_IDF_TARGET_ESP32
 extern "C" int rom_phy_get_vdd33();
+# define AMBI_GET_VDD33() rom_phy_get_vdd33()
+#else
+# define AMBI_GET_VDD33() 0   /* Not in the ROM of the ESP32-S3 */
+#endif
 
 // --- Include all classes 
 #include "eepromhelper.h"
@@ -664,7 +669,7 @@ beginLoop:
       global::GetWifiStatusTxt(WiFi.status()), 
       WiFi.SSID().c_str(),
       WiFi.RSSI(),
-      rom_phy_get_vdd33(),
+      AMBI_GET_VDD33(),
       heap_caps_get_free_size(MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL) / 1024,
       ESP.getFreeHeap() / 1024,
       (psramFound() ? heap_caps_get_free_size(MALLOC_CAP_8BIT | MALLOC_CAP_SPIRAM) / 1024 : 0), 
@@ -1112,18 +1117,35 @@ void handleWiFiEvents(WiFiEvent_t event, system_event_info_t info) {
 const char* esp32GetRebootRsnStr(byte bCore, RESET_REASON reason){
   switch ( reason){
     case POWERON_RESET : return PSTR("Vbat power on reset");
-    case SW_RESET : return PSTR("Software reset digital core");         
+#if CONFIG_IDF_TARGET_ESP32S3
+    // The ESP32-S3 ROM names its reset reasons differently
+    case RTC_SW_SYS_RESET : return PSTR("Software reset digital core");
+    case DEEPSLEEP_RESET : return PSTR("Deep Sleep reset digital core");
+    case TG0WDT_SYS_RESET : return PSTR("Timer Group0 Watch dog reset digital core");
+    case TG1WDT_SYS_RESET : return PSTR("Timer Group1 Watch dog reset digital core");
+    case RTCWDT_SYS_RESET : return PSTR("RTC Watch dog Reset digital core");
+    case INTRUSION_RESET : return PSTR("Instrusion tested to reset CPU");
+    case TG0WDT_CPU_RESET : return PSTR("Time Group0 reset CPU");
+    case TG1WDT_CPU_RESET : return PSTR("Time Group1 reset CPU");
+    case RTC_SW_CPU_RESET : return PSTR("Software reset CPU");
+    case RTCWDT_CPU_RESET : return PSTR("RTC Watch dog Reset CPU");
+    case SUPER_WDT_RESET : return PSTR("Super watch dog reset digital core and rtc module");
+    case USB_UART_CHIP_RESET : return PSTR("USB UART reset digital core");
+    case USB_JTAG_CHIP_RESET : return PSTR("USB JTAG reset digital core");
+#else
+    case SW_RESET : return PSTR("Software reset digital core");
     case OWDT_RESET : return PSTR("Legacy watch dog reset digital core");
-    case DEEPSLEEP_RESET : return PSTR("Deep Sleep reset digital core");    
-    case SDIO_RESET : return PSTR("Reset by SLC module, reset digital core");        
-    case TG0WDT_SYS_RESET : return PSTR("Timer Group0 Watch dog reset digital core");    
-    case TG1WDT_SYS_RESET : return PSTR("Timer Group1 Watch dog reset digital core");    
-    case RTCWDT_SYS_RESET : return PSTR("RTC Watch dog Reset digital core");      
-    case INTRUSION_RESET : return PSTR("Instrusion tested to reset CPU");  
-    case TGWDT_CPU_RESET : return PSTR("Time Group reset CPU"); 
-    case SW_CPU_RESET : return PSTR("Software reset CPU");    
-    case RTCWDT_CPU_RESET : return PSTR("RTC Watch dog Reset CPU");   
-    case EXT_CPU_RESET : return PSTR("for APP CPU, reseted by PRO CPU");     
+    case DEEPSLEEP_RESET : return PSTR("Deep Sleep reset digital core");
+    case SDIO_RESET : return PSTR("Reset by SLC module, reset digital core");
+    case TG0WDT_SYS_RESET : return PSTR("Timer Group0 Watch dog reset digital core");
+    case TG1WDT_SYS_RESET : return PSTR("Timer Group1 Watch dog reset digital core");
+    case RTCWDT_SYS_RESET : return PSTR("RTC Watch dog Reset digital core");
+    case INTRUSION_RESET : return PSTR("Instrusion tested to reset CPU");
+    case TGWDT_CPU_RESET : return PSTR("Time Group reset CPU");
+    case SW_CPU_RESET : return PSTR("Software reset CPU");
+    case RTCWDT_CPU_RESET : return PSTR("RTC Watch dog Reset CPU");
+    case EXT_CPU_RESET : return PSTR("for APP CPU, reseted by PRO CPU");
+#endif
     case RTCWDT_BROWN_OUT_RESET : return PSTR("Reset when the vdd voltage is not stable");  
     case RTCWDT_RTC_RESET : return PSTR("RTC Watch dog reset digital core and rtc module");  
     default : return PSTR("Unknown reboot reason");

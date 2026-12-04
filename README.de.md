@@ -8,8 +8,8 @@ Sie ist der Kern des [AmbiBack-Projekts](https://github.com/ambiback). [AmbiBack
 
 ## Status
 
-- Version im Quellcode: 0.5.234.
-- Alle 13 Gerätetypen bauen mit dem Arduino-ESP32-Core 3.3.7, den auch [AmbiBack Flasher](https://github.com/ambiback/ambiback-flasher) verwendet. Mit Core 2.0.8 bauen ebenfalls alle 13 Typen. Andere Core-Versionen sind nicht getestet.
+- Version im Quellcode: 0.5.235.
+- Alle 14 Gerätetypen bauen mit dem Arduino-ESP32-Core 3.3.7, den auch [AmbiBack Flasher](https://github.com/ambiback/ambiback-flasher) verwendet. Mit Core 2.0.8 bauen die 13 Typen mit klassischem ESP32; die M5Stack Unit CamS3 5MP (ESP32-S3) braucht Core 3.x. Andere Core-Versionen sind nicht getestet.
 - **Die Firmware wurde seit der Migration nicht auf echter Hardware getestet.**
 - AmbiBack-Geräte werden seit rund fünf Jahren nicht mehr verkauft. Dieses Repository dient dem Eigenbau und der Weiterentwicklung, ohne Produktsupport. Mehr auf [ambiback.de](https://www.ambiback.de/).
 
@@ -25,7 +25,7 @@ Sie ist der Kern des [AmbiBack-Projekts](https://github.com/ambiback). [AmbiBack
 
 Das Zielgerät wird in `globalincludes.h` über `ESP32_DEVICE_TYPE` gewählt. Pro Build ist genau ein Typ aktiv:
 
-`ESP32_BRIDGE`, `ESP32_NAKED`, `ESP32_WROOVER_CAM`, `ESP32_TTGO_CAM`, `ESP32_TTGO_CAM_MIC`, `ESP32_TTGO_CAM_JOURNAL`, `ESP32_TTGO_CAM_PLUS`, `ESP32_M5ST_CAM`, `ESP32_M5ST_CAM_X`, `ESP32_M5ST_ATOMLITE`, `ESP32_M5ST_ATOMMATRIX`, `ESP32_AMBIBACK_LEDV1`, `ESP32_M5ST_CAM_TIMER_X`
+`ESP32_BRIDGE`, `ESP32_NAKED`, `ESP32_WROOVER_CAM`, `ESP32_TTGO_CAM`, `ESP32_TTGO_CAM_MIC`, `ESP32_TTGO_CAM_JOURNAL`, `ESP32_TTGO_CAM_PLUS`, `ESP32_M5ST_CAM`, `ESP32_M5ST_CAM_X`, `ESP32_M5ST_ATOMLITE`, `ESP32_M5ST_ATOMMATRIX`, `ESP32_AMBIBACK_LEDV1`, `ESP32_M5ST_CAM_TIMER_X`, `ESP32_M5ST_CAMS3_5MP` (ESP32-S3)
 
 ## Bauteile
 
@@ -33,6 +33,7 @@ Diese Teile passen zu den Firmware-Zielen. Mit dem aktuellen Firmware-Stand sind
 
 - [M5Stack Atom Lite](https://www.amazon.de/dp/B0CTGKJPRW?tag=ambiback-21): LED-Controller, Ziel `ESP32_M5ST_ATOMLITE`, LED-Daten an GPIO 26. Der AtomS3 Lite wird nicht unterstützt.
 - M5Stack Timer Camera X: Kamera, Ziel `ESP32_M5ST_CAM_TIMER_X`
+- [M5Stack Unit CamS3-5MP (U174-B)](https://docs.m5stack.com/en/unit/Unit_CamS3-5MP): Kamera mit LED-Ausgang und Hue, Ziel `ESP32_M5ST_CAMS3_5MP`. Der LED-Streifen hängt am Grove-Anschluss (Daten an G20). G20 ist zugleich die USB-Leitung: Nach einem Neustart bleibt USB 10 Sekunden lang an, danach übernimmt der LED-Streifen den Pin. Wer später über USB flashen will, steckt das Modul ein und startet den Web Flasher innerhalb dieser 10 Sekunden oder setzt vor dem Einstecken den Jumper von G0 auf GND. Updates über WLAN funktionieren wie gewohnt. Noch nicht auf Hardware getestet.
 - [BTF-LIGHTING WS2812B, 5 m, 60 LEDs/m](https://www.amazon.de/dp/B01CDTEJBG?tag=ambiback-21)
 - [LEICKE Netzteil 5 V, 10 A](https://www.amazon.de/dp/B07YVBHH6K?tag=ambiback-21)
 - [WAGO-Klemmen 221-415](https://www.amazon.de/dp/B078XL56P7?tag=ambiback-21)

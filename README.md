@@ -8,8 +8,8 @@ It is the core of the [AmbiBack project](https://github.com/ambiback). [AmbiBack
 
 ## Status
 
-- Version in the source: 0.5.234.
-- All 13 device types compile with Arduino ESP32 core 3.3.7, the version used by [AmbiBack Flasher](https://github.com/ambiback/ambiback-flasher). Core 2.0.8 also builds all 13 types. Other core versions have not been tested.
+- Version in the source: 0.5.235.
+- All 14 device types compile with Arduino ESP32 core 3.3.7, the version used by [AmbiBack Flasher](https://github.com/ambiback/ambiback-flasher). Core 2.0.8 builds the 13 classic ESP32 types; the M5Stack Unit CamS3 5MP (ESP32-S3) needs core 3.x. Other core versions have not been tested.
 - **The firmware has not been tested on real hardware since the migration.**
 - AmbiBack devices have not been on sale for around five years. This repository is for DIY use and further development, with no product support. More at [ambiback.de](https://www.ambiback.de/).
 
@@ -25,7 +25,7 @@ It is the core of the [AmbiBack project](https://github.com/ambiback). [AmbiBack
 
 The target is selected through `ESP32_DEVICE_TYPE` in `globalincludes.h`. Exactly one type is active per build:
 
-`ESP32_BRIDGE`, `ESP32_NAKED`, `ESP32_WROOVER_CAM`, `ESP32_TTGO_CAM`, `ESP32_TTGO_CAM_MIC`, `ESP32_TTGO_CAM_JOURNAL`, `ESP32_TTGO_CAM_PLUS`, `ESP32_M5ST_CAM`, `ESP32_M5ST_CAM_X`, `ESP32_M5ST_ATOMLITE`, `ESP32_M5ST_ATOMMATRIX`, `ESP32_AMBIBACK_LEDV1`, `ESP32_M5ST_CAM_TIMER_X`
+`ESP32_BRIDGE`, `ESP32_NAKED`, `ESP32_WROOVER_CAM`, `ESP32_TTGO_CAM`, `ESP32_TTGO_CAM_MIC`, `ESP32_TTGO_CAM_JOURNAL`, `ESP32_TTGO_CAM_PLUS`, `ESP32_M5ST_CAM`, `ESP32_M5ST_CAM_X`, `ESP32_M5ST_ATOMLITE`, `ESP32_M5ST_ATOMMATRIX`, `ESP32_AMBIBACK_LEDV1`, `ESP32_M5ST_CAM_TIMER_X`, `ESP32_M5ST_CAMS3_5MP` (ESP32-S3)
 
 ## Parts
 
@@ -33,6 +33,7 @@ These parts match the firmware targets. They have not yet been tested with the c
 
 - [M5Stack Atom Lite](https://www.amazon.de/dp/B0CTGKJPRW?tag=ambiback-21): LED controller, target `ESP32_M5ST_ATOMLITE`, LED data on GPIO 26. The AtomS3 Lite is not supported.
 - M5Stack Timer Camera X: camera, target `ESP32_M5ST_CAM_TIMER_X`
+- [M5Stack Unit CamS3-5MP (U174-B)](https://docs.m5stack.com/en/unit/Unit_CamS3-5MP): camera with LED output and Hue, target `ESP32_M5ST_CAMS3_5MP`. The LED strip uses the Grove port (data on G20). G20 is also the USB line: after a restart USB stays on for 10 seconds, then the LED strip takes the pin. To flash over USB later, plug in and start the web flasher within these 10 seconds, or put the jumper from G0 to GND before plugging in. Updates over Wi-Fi work as usual. Not tested on hardware yet.
 - [BTF-LIGHTING WS2812B, 5 m, 60 LEDs/m](https://www.amazon.de/dp/B01CDTEJBG?tag=ambiback-21)
 - [LEICKE 5 V, 10 A power supply](https://www.amazon.de/dp/B07YVBHH6K?tag=ambiback-21)
 - [WAGO 221-415 terminals](https://www.amazon.de/dp/B078XL56P7?tag=ambiback-21)

@@ -11,13 +11,13 @@
 - **RELAY Mode**: Forwards LED data to other AmbiBack devices
 - **DEMO Mode**: Test/demo functionality
 
-**Current Version**: 0.5.234
+**Current Version**: 0.5.235
 
 ### Multibuild Project
 
 This is a **multibuild project** that produces different firmware binaries based on preprocessor options defined in `globalincludes.h`. Only one `ESP32_DEVICE_TYPE` is active per build (uncomment the desired device, comment others). The preprocessor conditionals (`#if`, `#elif`, `#ifdef`) throughout the codebase select which modules, pins, and features are compiled for each device.
 
-**All device types listed in `globalincludes.h` (lines 95–107) are valid targets:**
+**All device types listed in `globalincludes.h` (lines 95–110) are valid targets:**
 - `ESP32_BRIDGE` – Bridge/relay device
 - `ESP32_NAKED` – Naked module
 - `ESP32_WROOVER_CAM` – ESP32 Wroover with camera
@@ -31,6 +31,7 @@ This is a **multibuild project** that produces different firmware binaries based
 - `ESP32_M5ST_ATOMMATRIX` – M5Stack Atom Matrix
 - `ESP32_AMBIBACK_LEDV1` – AmbiBack LED module
 - `ESP32_M5ST_CAM_TIMER_X` – M5Stack CAM Timer X (OV3660)
+- `ESP32_M5ST_CAMS3_5MP` – M5Stack Unit CamS3-5MP (ESP32-S3, camera module with its own image processor, driver MEGA_CCM). Only ESP32-S3 target. Its LED pin G20 is the USB D+ line: USB stays on for 10 s after a restart (longer while serial data arrives), then the LED strip takes the pin (`LEDCTRL_PIN_SHARES_USB`, `LEDHelper::AttachSharedUsbLedPort`). Sensor differences live in `src/esp32cam/internal/sensor_compat.cpp` (`isMegaCcm`).
 
 **Important for code optimization:** All code paths guarded by `ESP32_DEVICE_TYPE` or related feature flags are valid and in use for at least one build target. Do **not** remove or simplify these paths during optimization, dead-code elimination, or refactoring. Code that appears unused for the currently selected device may be required for other device types.
 
@@ -122,7 +123,7 @@ Files changed:
 
 ### Verify builds in CI, not locally
 
-Do **not** build all device types locally. The `release-builds.yml` workflow builds all 13 devices in parallel on every push to a pull request that touches `.cpp`, `.h`, `.ino`, `web/` or `build/`. That is faster than a local build, which runs one device after the other.
+Do **not** build all device types locally. The `release-builds.yml` workflow builds all 14 devices in parallel on every push to a pull request that touches `.cpp`, `.h`, `.ino`, `web/` or `build/`. That is faster than a local build, which runs one device after the other.
 
 1. Commit the change and push it to a pull request (open one if there is none yet).
 2. Wait for the CI checks (`build (<device>)`, `package`), e.g. `gh pr checks <number> --watch`.
@@ -232,7 +233,7 @@ These files should be placed in the `AI/` folder to keep the project root organi
 ## Build Configuration
 
 ### Device Type Selection
-Set `ESP32_DEVICE_TYPE` in `globalincludes.h` (lines 95–107) to target specific hardware. Exactly one device define should be active per build. All listed device types are valid; see the **Multibuild Project** section above for the full list and the warning about preserving device-specific code paths during optimization.
+Set `ESP32_DEVICE_TYPE` in `globalincludes.h` (lines 95–110) to target specific hardware. Exactly one device define should be active per build. All listed device types are valid; see the **Multibuild Project** section above for the full list and the warning about preserving device-specific code paths during optimization.
 
 ### Feature Flags
 Key compile-time features controlled by defines:

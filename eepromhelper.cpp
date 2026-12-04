@@ -308,7 +308,7 @@ void EEPROMHelper::LoadSettings() {
   global::m_pCamProcessor->setCameraPoint(4, x, y, false);
 
   // Load Camera properties
-  iValue = g_Preferences.getInt("CamIndex", 0);
+  iValue = g_Preferences.getInt("CamIndex", CAM_INDEX_DEFAULT);
   _DBGPRINTF_VERBOSE(PSTR("EEPROMHelper: LoadSettings CamIndex=%d\n"), iValue);
   global::SetCamResolution(iValue, false);
 
