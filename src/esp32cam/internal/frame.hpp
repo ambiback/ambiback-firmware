@@ -37,6 +37,12 @@ public: // access
   }
 
   /**
+   * @brief Start of the capture in microseconds since boot (esp_timer_get_time).
+   * @return 0 if unknown (no driver frame buffer).
+   */
+  uint64_t getTimestampUs() const;
+
+  /**
    * @brief Replace frame data with custom buffer (e.g. after RGB conversion).
    * @param data buffer pointer
    * @param size buffer size

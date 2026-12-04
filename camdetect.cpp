@@ -10,6 +10,7 @@
 #include "ledhelper.h"
 #include "src/esp32cam/esp32cam.h"
 #include "esp_heap_caps.h"
+#include "esp_timer.h"
 
 #define CAMDETECT_ROUNDS 4            /* on/off pairs per side */
 #define CAMDETECT_ATTEMPTS 3          /* with different exposure */
@@ -100,17 +101,26 @@ static std::unique_ptr<esp32cam::Frame> detectCapture(void) {
 
 /* Adds the current picture to the accumulators of the given sides */
 static bool detectMeasure(int16_t* acc[TV_SIDES + 1], int sideMask, int sign, int w, int h, int scale) {
-  /* Drop the frames which were captured before the LEDs changed */
-  for (int i = 0; i <= global::GetCamFrameBuffer(); i++)
-    detectCapture();
-  /* A damaged JPEG now and then is normal */
-  for (int retry = 0; retry < 5; retry++) {
+  /* Only the newest picture counts. The driver queues its frame buffers (CAMERA_GRAB_WHEN_EMPTY,
+     smoother for the normal camera mode), so the first frames were captured before the LEDs
+     changed. Their timestamp tells: drop every frame that started before now. The number of
+     queued frames is not needed, it may differ from the setting until the next restart. */
+  const uint64_t since = (uint64_t)esp_timer_get_time();
+  int dropped = 0;
+  int damaged = 0;   /* a damaged JPEG now and then is normal */
+  while (dropped <= CAM_BUFFER_COUNT_MAX + 1 && damaged < 5) {
     auto frame = detectCapture();
-    if (frame == nullptr || !frame->isJpeg()) continue;
-    if ((frame->getWidth() >> scale) != w || (frame->getHeight() >> scale) != h) continue;
+    if (frame == nullptr) { damaged++; continue; }
+    /* Microseconds since boot, like esp_timer_get_time() */
+    const uint64_t ts = frame->getTimestampUs();
+    const bool tsValid = (ts > 0 && ts <= (uint64_t)esp_timer_get_time());
+    /* Without a usable timestamp (should not happen): skip as many frames as there may be buffers */
+    if (tsValid ? ts < since : dropped <= global::GetCamFrameBuffer()) { dropped++; continue; }
+    if (!frame->isJpeg()) { damaged++; continue; }
+    if ((frame->getWidth() >> scale) != w || (frame->getHeight() >> scale) != h) { damaged++; continue; }
     int16_t* pixels = acc[TV_SIDES];
     detectframe f = { pixels, w, h };
-    if (!CamProcessor::camDecodeJpeg(frame->data(), frame->size(), scale, detectBlock, &f)) continue;
+    if (!CamProcessor::camDecodeJpeg(frame->data(), frame->size(), scale, detectBlock, &f)) { damaged++; continue; }
     for (int side = 0; side < TV_SIDES; side++)
       if (sideMask & (1 << side))
         for (int i = 0; i < w * h; i++)
