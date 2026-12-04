@@ -69,7 +69,7 @@ enum RELAYMODES
 
 // Serial Helper constants
 #define SERIAL_CMD_MAXLENGTH 16
-#define SERIAL_CMD_TIMEOUT 10
+#define SERIAL_CMD_TIMEOUT 50     // ms for a whole command after its "%"; USB serial adapters may split it into packets
 #define SERIAL_LEDDATA_MAXLENGTH 1152
 #define SERIAL_LEDDATA_TIMEOUT 50
 #define SERIAL_HEADERSIZE 4
