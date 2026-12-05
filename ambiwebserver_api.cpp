@@ -1812,6 +1812,13 @@ void handleGetDiagAsJson(AsyncWebServerRequest *request){
   response->printf_P(PSTR("\t\"psramfree\": %u,\n\t\"psramlargest\": %u,\n\t\"psramminfree\": %u,\n"),
     (unsigned)(psramFound() ? heap_caps_get_free_size(capExt) : 0), (unsigned)(psramFound() ? heap_caps_get_largest_free_block(capExt) : 0),
     (unsigned)(psramFound() ? heap_caps_get_minimum_free_size(capExt) : 0));
+  wifi_ap_record_t ap;
+  if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK)
+    response->printf_P(PSTR("\t\"apchannel\": %d,\n\t\"apphy\": \"%s%s%s\",\n"), (int)ap.primary, (ap.phy_11b ? "b" : ""), (ap.phy_11g ? "g" : ""), (ap.phy_11n ? "n" : ""));
+  udpsendstats udp;
+  UdpServer_GetSendStats(&udp);
+  response->printf_P(PSTR("\t\"udpsendok\": %u,\n\t\"udpsendfail\": %u,\n\t\"udpsendslow\": %u,\n\t\"udpsendmaxus\": %u,\n\t\"udpsendsumus\": %llu,\n"),
+    (unsigned)udp.ok, (unsigned)udp.fail, (unsigned)udp.slow, (unsigned)udp.maxUs, (unsigned long long)udp.sumUs);
   response->printf_P(PSTR("\t\"tasks\": ["));
 #if (configUSE_TRACE_FACILITY == 1) && (configGENERATE_RUN_TIME_STATS == 1)
   const UBaseType_t nMax = 32;

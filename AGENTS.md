@@ -386,7 +386,7 @@ WiFi events handled in `handleWiFiEvents()` function:
 ### Web API Endpoints
 - `GET /`: Main web interface
 - `GET /api/status`: System status JSON
-- `GET /getdiagasjson`: diagnosis: internal memory and PSRAM (free, largest block, lowest value since start), WiFi power save mode, run time and free stack of each task (run times count up: ask twice and take the difference)
+- `GET /getdiagasjson`: diagnosis: internal memory and PSRAM (free, largest block, lowest value since start), WiFi power save mode and channel, counters of the UDP messages sent (ok, failed, slower than 5 ms, longest and total time), run time and free stack of each task (run times count up: ask twice and take the difference)
 - `GET /api/parameters` or `GET /getparamatersasjson`: All settings JSON
 - `GET /setparam?param=<name>&value=<value>`: Parameter set (e.g. `param=setambientpreset&value=12`). Handled by `handleSetParameter` in `ambiwebserver_api.cpp`.
 - `GET /setpreset?param=<name>&value=<value>`: Preset set for color/brightness/motion/cam/hue (not ambient). Handled by `handleSetParameterPresets`.
