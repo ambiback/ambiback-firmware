@@ -6,6 +6,7 @@
 #include "ambiwebserver.h"
 #include "ambiwebserver_handlers.h"
 #include "udpserver.h"
+#include "relaypace.h"
 #include <HTTPClient.h>
 #include <list>
 #include <mutex>
@@ -1797,7 +1798,17 @@ void handleGetStatusAsJson(AsyncWebServerRequest *request){
 /* Diagnosis for /getdiagasjson: memory (free, largest block, lowest value since start),
    WiFi power save mode and the run time of each task. The run times count up since start:
    ask twice and take the difference to get the load of a task in that time. */
+static volatile bool s_bWifiReconnectRequest = false;
+
 void handleGetDiagAsJson(AsyncWebServerRequest *request){
+  /* For tests: ?wifi11b=0 switches the old, slow 802.11b rates off, ?wifi11b=1 on again (until
+     restart). ?wifireconnect=1 connects again from the main loop, so the access point sees it. */
+  if (request->hasParam("wifi11b")) {
+    const bool b11b = (request->getParam("wifi11b")->value().toInt() != 0);
+    esp_wifi_set_protocol(WIFI_IF_STA, (b11b ? WIFI_PROTOCOL_11B : 0) | WIFI_PROTOCOL_11G | WIFI_PROTOCOL_11N);
+  }
+  if (request->hasParam("wifireconnect"))
+    s_bWifiReconnectRequest = true;
   AsyncResponseStream *response = request->beginResponseStream(APP_JSON);
   ADD_CORS_HEADER(response);
   const uint32_t capInt = MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL;
@@ -1815,6 +1826,13 @@ void handleGetDiagAsJson(AsyncWebServerRequest *request){
   wifi_ap_record_t ap;
   if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK)
     response->printf_P(PSTR("\t\"apchannel\": %d,\n\t\"apphy\": \"%s%s%s\",\n"), (int)ap.primary, (ap.phy_11b ? "b" : ""), (ap.phy_11g ? "g" : ""), (ap.phy_11n ? "n" : ""));
+  uint8_t bProto = 0;
+  if (esp_wifi_get_protocol(WIFI_IF_STA, &bProto) == ESP_OK)
+    response->printf_P(PSTR("\t\"wifi11b\": %d,\n"), ((bProto & WIFI_PROTOCOL_11B) ? 1 : 0));
+  relaypacestats pace;
+  RelayPace_GetStats(&pace);
+  response->printf_P(PSTR("\t\"relayskip\": %d,\n\t\"relayrttms\": %d,\n\t\"relaydropped\": %u,\n\t\"relaypingtimeouts\": %u,\n"),
+    pace.skip, pace.rttMs, (unsigned)pace.dropped, (unsigned)pace.timeouts);
   udpsendstats udp;
   UdpServer_GetSendStats(&udp);
   response->printf_P(PSTR("\t\"udpsendok\": %u,\n\t\"udpsendfail\": %u,\n\t\"udpsendslow\": %u,\n\t\"udpsendmaxus\": %u,\n\t\"udpsendsumus\": %llu,\n"),
@@ -1986,6 +2004,10 @@ void handleGetScanNetworksAsJson(AsyncWebServerRequest *request){
    Picks the answers under the lock and sends them after it, so a handler in async_tcp
    never waits for a send. */
 void HandlePausedRequests() {
+  if (s_bWifiReconnectRequest) {
+    s_bWifiReconnectRequest = false;
+    WiFi.reconnect();
+  }
   struct Answer { AsyncWebServerRequestPtr pRequest; int iCode; String strJson; };
   std::list<Answer> answers;
   std::list<AsyncWebServerRequestPtr> fwIndexWaiting;
