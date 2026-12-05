@@ -1,0 +1,27 @@
+ledhelper.cpp
+  s_45037309813716::t_13a23f0633848c 18,1127-1130
+relaypace.h
+  s_45037309813716::t_463088b0f7f48d 1-29
+relaypace.cpp
+  s_45037309813716::t_5dcd59bdf0b648 1-124
+ambiwebserver_api.cpp
+  s_45037309813716::t_13a23f0633848c 9,1801-1802,1804-1811,1829-1835,2007-2010
+AGENTS.md
+  s_45037309813716::t_13a23f0633848c 205,390
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0465dda01021de53b34402f1868e2a1f653fbac2",
+  "prompts": {},
+  "sessions": {
+    "s_45037309813716": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0b97a488-c6a4-461c-8f69-7487a2375bee",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Andre Lorbach <1675286+alorbach@users.noreply.github.com>"
+    }
+  }
+}
