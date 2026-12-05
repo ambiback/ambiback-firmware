@@ -13,6 +13,7 @@
 #include "esp_wifi.h"
 #include "esp_heap_caps.h"
 #include "esp_system.h"
+#include "esp_timer.h"
 #if __has_include("esp_idf_version.h")
 # include "esp_idf_version.h"
 #endif
@@ -1714,6 +1715,24 @@ void handleGetParametersAsJson(AsyncWebServerRequest *request){
   request->send(response);
 }
 
+/* Why the device last started, as a short word for /getstatusasjson: "poweron",
+   "software" (restart, OTA), "panic" (crash), "taskwdt"/"intwdt"/"wdt" (watchdog),
+   "brownout" (supply voltage dropped), "external", "deepsleep" or "unknown". */
+static const char* resetReasonStr() {
+  switch (esp_reset_reason()) {
+    case ESP_RST_POWERON:   return "poweron";
+    case ESP_RST_EXT:       return "external";
+    case ESP_RST_SW:        return "software";
+    case ESP_RST_PANIC:     return "panic";
+    case ESP_RST_INT_WDT:   return "intwdt";
+    case ESP_RST_TASK_WDT:  return "taskwdt";
+    case ESP_RST_WDT:       return "wdt";
+    case ESP_RST_DEEPSLEEP: return "deepsleep";
+    case ESP_RST_BROWNOUT:  return "brownout";
+    default:                return "unknown";
+  }
+}
+
 void handleGetStatusAsJson(AsyncWebServerRequest *request){
   _DBGPRINTF(PSTR("WebServer: requested %s \n"), request->url().c_str());
   // Start response
@@ -1741,6 +1760,9 @@ void handleGetStatusAsJson(AsyncWebServerRequest *request){
   response->printf_P(PSTR("\t\"freemem\": \"%d\",\n"), heap_caps_get_free_size(MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL));
   response->printf_P(PSTR("\t\"freeheap\": \"%d\",\n"), ESP.getFreeHeap());
   response->printf_P(PSTR("\t\"freepsram\": \"%d\",\n"), (psramFound() ? heap_caps_get_free_size(MALLOC_CAP_8BIT) : 0));
+  // Seconds since boot (64-bit timer, no wrap after 49 days) and why the device started.
+  response->printf_P(PSTR("\t\"uptime\": \"%llu\",\n"), (unsigned long long)(esp_timer_get_time() / 1000000ULL));
+  response->printf_P(PSTR("\t\"resetreason\": \"%s\",\n"), resetReasonStr());
 #if defined(ESP32_RUNTIMESTATS)
   response->printf_P(PSTR("\t\"cpufreq\": \"%d\",\n"), getCpuFrequencyMhz());
   response->printf_P(PSTR("\t\"cpuxtalfreq\": \"%d\",\n"), getXtalFrequencyMhz());

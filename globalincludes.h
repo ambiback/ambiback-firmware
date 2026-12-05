@@ -21,7 +21,7 @@
 #define AMBIBACK_MAJOR 0
 #define AMBIBACK_MINOR 5
 #define AMBIBACK_BUILD 231
-#define AMBIBACK_VERSION "0.5.240"
+#define AMBIBACK_VERSION "0.5.241"
 
 // Build information, shown in the web UI footer and in /getparamatersasjson.
 // The USB flasher sets AMBIBACK_BUILD_ID with a compiler flag (date, time and git commit).
