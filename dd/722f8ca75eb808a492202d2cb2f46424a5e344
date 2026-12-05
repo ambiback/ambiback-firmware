@@ -1,0 +1,31 @@
+tests/tvdetect_test.cpp
+  s_45037309813716::t_b626fd6adf5165 107,124-130,134
+AGENTS.md
+  s_45037309813716::t_0af4e0911721ac 1-620
+README.de.md
+  s_45037309813716::t_6b12e8b489d098 11
+README.md
+  s_45037309813716::t_e597b20711f50b 11
+globalincludes.h
+  s_45037309813716::t_b9ff959d9a578a 1-1005
+tvdetect.cpp
+  s_45037309813716::t_442ed8521165bf 7,177-186,201-203
+tvdetect.h
+  s_45037309813716::t_2246d4ead71d5d 13-14
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "dd722f8ca75eb808a492202d2cb2f46424a5e344",
+  "prompts": {},
+  "sessions": {
+    "s_45037309813716": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0b97a488-c6a4-461c-8f69-7487a2375bee",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Andre Lorbach <1675286+alorbach@users.noreply.github.com>"
+    }
+  }
+}
