@@ -1804,25 +1804,15 @@ void handleGetDiagAsJson(AsyncWebServerRequest *request){
   const uint32_t capExt = MALLOC_CAP_8BIT | MALLOC_CAP_SPIRAM;
   wifi_ps_type_t ps = WIFI_PS_NONE;
   int iPs = (esp_wifi_get_ps(&ps) == ESP_OK ? (int)ps : -1);
-  response->printf_P(PSTR("{
-	\"uptimems\": %llu,
-"), (unsigned long long)(esp_timer_get_time() / 1000ULL));
-  response->printf_P(PSTR("	\"wifips\": %d,
-"), iPs);   /* 0 none, 1 min modem, 2 max modem */
-  response->printf_P(PSTR("	\"wifirssi\": %d,
-"), WiFi.RSSI());
-  response->printf_P(PSTR("	\"intfree\": %u,
-	\"intlargest\": %u,
-	\"intminfree\": %u,
-"),
+  response->printf_P(PSTR("{\n\t\"uptimems\": %llu,\n"), (unsigned long long)(esp_timer_get_time() / 1000ULL));
+  response->printf_P(PSTR("\t\"wifips\": %d,\n"), iPs);   /* 0 none, 1 min modem, 2 max modem */
+  response->printf_P(PSTR("\t\"wifirssi\": %d,\n"), WiFi.RSSI());
+  response->printf_P(PSTR("\t\"intfree\": %u,\n\t\"intlargest\": %u,\n\t\"intminfree\": %u,\n"),
     (unsigned)heap_caps_get_free_size(capInt), (unsigned)heap_caps_get_largest_free_block(capInt), (unsigned)heap_caps_get_minimum_free_size(capInt));
-  response->printf_P(PSTR("	\"psramfree\": %u,
-	\"psramlargest\": %u,
-	\"psramminfree\": %u,
-"),
+  response->printf_P(PSTR("\t\"psramfree\": %u,\n\t\"psramlargest\": %u,\n\t\"psramminfree\": %u,\n"),
     (unsigned)(psramFound() ? heap_caps_get_free_size(capExt) : 0), (unsigned)(psramFound() ? heap_caps_get_largest_free_block(capExt) : 0),
     (unsigned)(psramFound() ? heap_caps_get_minimum_free_size(capExt) : 0));
-  response->printf_P(PSTR("	\"tasks\": ["));
+  response->printf_P(PSTR("\t\"tasks\": ["));
 #if (configUSE_TRACE_FACILITY == 1) && (configGENERATE_RUN_TIME_STATS == 1)
   const UBaseType_t nMax = 32;
   TaskStatus_t* pTasks = (TaskStatus_t*)malloc(nMax * sizeof(TaskStatus_t));
@@ -1831,22 +1821,15 @@ void handleGetDiagAsJson(AsyncWebServerRequest *request){
     UBaseType_t n = uxTaskGetSystemState(pTasks, nMax, &total);
     for (UBaseType_t i = 0; i < n; i++) {
       BaseType_t core = xTaskGetCoreID(pTasks[i].xHandle);
-      response->printf_P(PSTR("%s
-		{\"name\": \"%s\", \"core\": %d, \"prio\": %u, \"runtime\": %llu, \"stackfree\": %u}"),
+      response->printf_P(PSTR("%s\n\t\t{\"name\": \"%s\", \"core\": %d, \"prio\": %u, \"runtime\": %llu, \"stackfree\": %u}"),
         (i == 0 ? "" : ","), pTasks[i].pcTaskName, (core == tskNO_AFFINITY ? -1 : (int)core), (unsigned)pTasks[i].uxCurrentPriority,
         (unsigned long long)pTasks[i].ulRunTimeCounter, (unsigned)pTasks[i].usStackHighWaterMark);
     }
     free(pTasks);
-    response->printf_P(PSTR("
-	],
-	\"runtimetotal\": %llu
-}
-"), (unsigned long long)total);
+    response->printf_P(PSTR("\n\t],\n\t\"runtimetotal\": %llu\n}\n"), (unsigned long long)total);
   } else
 #endif
-  response->printf_P(PSTR("]
-}
-"));
+  response->printf_P(PSTR("]\n}\n"));
   request->send(response);
 }
 
