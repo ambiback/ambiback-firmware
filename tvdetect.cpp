@@ -4,6 +4,7 @@
 
 #define TVD_MAX_POINTS 200   /* scan lines per side */
 #define TVD_MIN_LEVEL  6     /* minimal brightness difference of the glow per frame, sum of R+G+B */
+#define TVD_INSET 0.0125f    /* corners are set this part of the image size inside of the detected edge */
 
 /* Pixel access along a scan line. For every side, u runs along the edge and
    v runs from the image border (outside of the TV) towards the center. */
@@ -173,6 +174,16 @@ TVRESULT tvDetectCorners(const tvline in[TV_SIDES], int w, int h, short pct[8], 
     l[missing].valid = true;
   }
 
+  /* The fitted line is the middle of the step from glow to TV: the pixels right behind it are
+     still lit (lens and JPEG blur). Camera sectors that include them see the light of their own
+     LEDs and keep them on when the TV is dark. So move the measured sides towards the center. */
+  for (int i = 0; i < TV_SIDES; i++) {
+    if (!in[i].valid) continue;   /* estimated side: no LEDs, no glow */
+    float m = ((i == TV_TOP || i == TV_BOTTOM) ? h : w) * TVD_INSET;
+    if (m < 1.5f) m = 1.5f;
+    l[i].b += ((i == TV_TOP || i == TV_LEFT) ? m : -m);
+  }
+
   float x[4], y[4];   /* TL, TR, BL, BR */
   if (!tvCross(l[TV_TOP], l[TV_LEFT], &x[0], &y[0]) || !tvCross(l[TV_TOP], l[TV_RIGHT], &x[1], &y[1]) ||
       !tvCross(l[TV_BOTTOM], l[TV_LEFT], &x[2], &y[2]) || !tvCross(l[TV_BOTTOM], l[TV_RIGHT], &x[3], &y[3]))
@@ -187,8 +198,9 @@ TVRESULT tvDetectCorners(const tvline in[TV_SIDES], int w, int h, short pct[8], 
     if (px < -3 || px > 103 || py < -3 || py > 103) return TVD_OUTSIDE;
     px = (px < 0 ? 0 : (px > 100 ? 100 : px));
     py = (py < 0 ? 0 : (py > 100 ? 100 : py));
-    pct[i * 2] = (short)lroundf(px);
-    pct[i * 2 + 1] = (short)lroundf(py);
+    /* Whole percent, rounded towards the center of the TV (never back into the glow) */
+    pct[i * 2] = (short)((i == 0 || i == 2) ? ceilf(px - 0.01f) : floorf(px + 0.01f));
+    pct[i * 2 + 1] = (short)(i < 2 ? ceilf(py - 0.01f) : floorf(py + 0.01f));
   }
   return TVD_OK;
 }

@@ -10,7 +10,8 @@
    The strip sits behind the TV, so the wall next to a side is lit and the TV
    itself stays dark: the edge of the TV is the steepest bright-to-dark step
    towards the center. One line is fitted per side, the corners are the
-   intersections of the lines, so perspective is handled. */
+   intersections of the lines, so perspective is handled. The corners are set a
+   little inside of the detected edge, so the camera sectors do not see the glow. */
 
 enum TVSIDE { TV_TOP = 0, TV_RIGHT = 1, TV_BOTTOM = 2, TV_LEFT = 3, TV_SIDES = 4 };
 
