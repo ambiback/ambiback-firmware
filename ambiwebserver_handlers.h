@@ -42,6 +42,7 @@ void handleSetParameterPresets(AsyncWebServerRequest *request);
 void handleGetParameter(AsyncWebServerRequest *request);
 void handleGetParametersAsJson(AsyncWebServerRequest *request);
 void handleGetStatusAsJson(AsyncWebServerRequest *request);
+void handleGetDiagAsJson(AsyncWebServerRequest *request);
 #if defined(ENABLE_WIFI_AP)
 void handleGetProvisioningAsJson(AsyncWebServerRequest *request);
 #endif

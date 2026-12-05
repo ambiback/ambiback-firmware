@@ -11,7 +11,7 @@
 - **RELAY Mode**: Forwards LED data to other AmbiBack devices
 - **DEMO Mode**: Test/demo functionality
 
-**Current Version**: 0.5.241
+**Current Version**: 0.5.242
 
 ### Multibuild Project
 
@@ -202,6 +202,7 @@ AmbiBack.Controller/
 ├── global_presets.cpp         # SetXxxPreset() setters; many clamp min/max (e.g. SetAmbientPreset 0–12)
 ├── eepromhelper.h/cpp         # Settings persistence
 ├── udpserver.h/cpp             # UDP network server
+├── relaypace.h/cpp             # Relay mode: leaves LED frames out while packets pile up in the WiFi driver (ping to the receiver)
 ├── tcpserver.h/cpp             # TCP network server (optional)
 ├── serialhelper.h/cpp          # Serial input handler (optional)
 ├── irhelper.h/cpp              # IR remote support (optional)
@@ -386,6 +387,7 @@ WiFi events handled in `handleWiFiEvents()` function:
 ### Web API Endpoints
 - `GET /`: Main web interface
 - `GET /api/status`: System status JSON
+- `GET /getdiagasjson`: diagnosis: internal memory and PSRAM (free, largest block, lowest value since start), WiFi power save mode and channel, counters of the UDP messages sent (ok, failed, slower than 5 ms, longest and total time), state of the relay pacing (`relaypace.cpp`), run time and free stack of each task (run times count up: ask twice and take the difference)
 - `GET /api/parameters` or `GET /getparamatersasjson`: All settings JSON
 - `GET /setparam?param=<name>&value=<value>`: Parameter set (e.g. `param=setambientpreset&value=12`). Handled by `handleSetParameter` in `ambiwebserver_api.cpp`.
 - `GET /setpreset?param=<name>&value=<value>`: Preset set for color/brightness/motion/cam/hue (not ambient). Handled by `handleSetParameterPresets`.

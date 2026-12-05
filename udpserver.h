@@ -9,6 +9,16 @@
 #define HTTP_DISCOVER_JSON_MAX 2048     // Size of the /discover answer
 
 
+/* Counters of SendUdpMessage for /getdiagasjson. They count up since start. */
+struct udpsendstats {
+  uint32_t ok;       /* messages handed to the network */
+  uint32_t fail;     /* messages the network did not take */
+  uint32_t slow;     /* calls that took longer than 5 ms */
+  uint32_t maxUs;    /* longest call since the last read */
+  uint64_t sumUs;    /* time spent in all calls */
+};
+void UdpServer_GetSendStats(udpsendstats* pOut);
+
 class UdpServer {
 public:
     // Constructors

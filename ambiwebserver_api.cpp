@@ -6,6 +6,7 @@
 #include "ambiwebserver.h"
 #include "ambiwebserver_handlers.h"
 #include "udpserver.h"
+#include "relaypace.h"
 #include <HTTPClient.h>
 #include <list>
 #include <mutex>
@@ -1794,6 +1795,69 @@ void handleGetStatusAsJson(AsyncWebServerRequest *request){
   request->send(response);
 }
 
+/* Diagnosis for /getdiagasjson: memory (free, largest block, lowest value since start),
+   WiFi power save mode and the run time of each task. The run times count up since start:
+   ask twice and take the difference to get the load of a task in that time. */
+static volatile bool s_bWifiReconnectRequest = false;
+
+void handleGetDiagAsJson(AsyncWebServerRequest *request){
+  /* For tests: ?wifi11b=0 switches the old, slow 802.11b rates off, ?wifi11b=1 on again (until
+     restart). ?wifireconnect=1 connects again from the main loop, so the access point sees it. */
+  if (request->hasParam("wifi11b")) {
+    const bool b11b = (request->getParam("wifi11b")->value().toInt() != 0);
+    esp_wifi_set_protocol(WIFI_IF_STA, (b11b ? WIFI_PROTOCOL_11B : 0) | WIFI_PROTOCOL_11G | WIFI_PROTOCOL_11N);
+  }
+  if (request->hasParam("wifireconnect"))
+    s_bWifiReconnectRequest = true;
+  AsyncResponseStream *response = request->beginResponseStream(APP_JSON);
+  ADD_CORS_HEADER(response);
+  const uint32_t capInt = MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL;
+  const uint32_t capExt = MALLOC_CAP_8BIT | MALLOC_CAP_SPIRAM;
+  wifi_ps_type_t ps = WIFI_PS_NONE;
+  int iPs = (esp_wifi_get_ps(&ps) == ESP_OK ? (int)ps : -1);
+  response->printf_P(PSTR("{\n\t\"uptimems\": %llu,\n"), (unsigned long long)(esp_timer_get_time() / 1000ULL));
+  response->printf_P(PSTR("\t\"wifips\": %d,\n"), iPs);   /* 0 none, 1 min modem, 2 max modem */
+  response->printf_P(PSTR("\t\"wifirssi\": %d,\n"), WiFi.RSSI());
+  response->printf_P(PSTR("\t\"intfree\": %u,\n\t\"intlargest\": %u,\n\t\"intminfree\": %u,\n"),
+    (unsigned)heap_caps_get_free_size(capInt), (unsigned)heap_caps_get_largest_free_block(capInt), (unsigned)heap_caps_get_minimum_free_size(capInt));
+  response->printf_P(PSTR("\t\"psramfree\": %u,\n\t\"psramlargest\": %u,\n\t\"psramminfree\": %u,\n"),
+    (unsigned)(psramFound() ? heap_caps_get_free_size(capExt) : 0), (unsigned)(psramFound() ? heap_caps_get_largest_free_block(capExt) : 0),
+    (unsigned)(psramFound() ? heap_caps_get_minimum_free_size(capExt) : 0));
+  wifi_ap_record_t ap;
+  if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK)
+    response->printf_P(PSTR("\t\"apchannel\": %d,\n\t\"apphy\": \"%s%s%s\",\n"), (int)ap.primary, (ap.phy_11b ? "b" : ""), (ap.phy_11g ? "g" : ""), (ap.phy_11n ? "n" : ""));
+  uint8_t bProto = 0;
+  if (esp_wifi_get_protocol(WIFI_IF_STA, &bProto) == ESP_OK)
+    response->printf_P(PSTR("\t\"wifi11b\": %d,\n"), ((bProto & WIFI_PROTOCOL_11B) ? 1 : 0));
+  relaypacestats pace;
+  RelayPace_GetStats(&pace);
+  response->printf_P(PSTR("\t\"relayskip\": %d,\n\t\"relayrttms\": %d,\n\t\"relaydropped\": %u,\n\t\"relaypingtimeouts\": %u,\n"),
+    pace.skip, pace.rttMs, (unsigned)pace.dropped, (unsigned)pace.timeouts);
+  udpsendstats udp;
+  UdpServer_GetSendStats(&udp);
+  response->printf_P(PSTR("\t\"udpsendok\": %u,\n\t\"udpsendfail\": %u,\n\t\"udpsendslow\": %u,\n\t\"udpsendmaxus\": %u,\n\t\"udpsendsumus\": %llu,\n"),
+    (unsigned)udp.ok, (unsigned)udp.fail, (unsigned)udp.slow, (unsigned)udp.maxUs, (unsigned long long)udp.sumUs);
+  response->printf_P(PSTR("\t\"tasks\": ["));
+#if (configUSE_TRACE_FACILITY == 1) && (configGENERATE_RUN_TIME_STATS == 1)
+  const UBaseType_t nMax = 32;
+  TaskStatus_t* pTasks = (TaskStatus_t*)malloc(nMax * sizeof(TaskStatus_t));
+  if (pTasks != NULL) {
+    configRUN_TIME_COUNTER_TYPE total = 0;
+    UBaseType_t n = uxTaskGetSystemState(pTasks, nMax, &total);
+    for (UBaseType_t i = 0; i < n; i++) {
+      BaseType_t core = xTaskGetCoreID(pTasks[i].xHandle);
+      response->printf_P(PSTR("%s\n\t\t{\"name\": \"%s\", \"core\": %d, \"prio\": %u, \"runtime\": %llu, \"stackfree\": %u}"),
+        (i == 0 ? "" : ","), pTasks[i].pcTaskName, (core == tskNO_AFFINITY ? -1 : (int)core), (unsigned)pTasks[i].uxCurrentPriority,
+        (unsigned long long)pTasks[i].ulRunTimeCounter, (unsigned)pTasks[i].usStackHighWaterMark);
+    }
+    free(pTasks);
+    response->printf_P(PSTR("\n\t],\n\t\"runtimetotal\": %llu\n}\n"), (unsigned long long)total);
+  } else
+#endif
+  response->printf_P(PSTR("]\n}\n"));
+  request->send(response);
+}
+
 /* Requests that wait for a result (UDP discovery, WiFi scan, firmware index) are paused with
    request->pause() and answered from the main loop (HandlePausedRequests, called by
    AmbiWebServer::handleClient). The handler returns at once, so async_tcp is never
@@ -1940,6 +2004,10 @@ void handleGetScanNetworksAsJson(AsyncWebServerRequest *request){
    Picks the answers under the lock and sends them after it, so a handler in async_tcp
    never waits for a send. */
 void HandlePausedRequests() {
+  if (s_bWifiReconnectRequest) {
+    s_bWifiReconnectRequest = false;
+    WiFi.reconnect();
+  }
   struct Answer { AsyncWebServerRequestPtr pRequest; int iCode; String strJson; };
   std::list<Answer> answers;
   std::list<AsyncWebServerRequestPtr> fwIndexWaiting;
