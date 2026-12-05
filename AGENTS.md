@@ -11,7 +11,7 @@
 - **RELAY Mode**: Forwards LED data to other AmbiBack devices
 - **DEMO Mode**: Test/demo functionality
 
-**Current Version**: 0.5.239
+**Current Version**: 0.5.240
 
 ### Multibuild Project
 
@@ -308,7 +308,7 @@ Presets 12–14 are inspired by flickering light stimulation (FLS) and brain-wav
 - Strings shared between tasks (`AmbiWebServer` status/update strings, DreamScreen network name) are fixed buffers; read them with the copy functions, never keep a pointer.
 
 ### TV corner detection
-`camdetect.cpp` (runs inside TaskCam) lights one LED side at a time and sums up the difference images "side on minus off". The camera queues its frames (`CAMERA_GRAB_WHEN_EMPTY`, smoother LEDs in CAM mode), so each measurement only takes a frame whose driver timestamp (`Frame::getTimestampUs`) is newer than the LED change. `tvdetect.cpp` finds the TV edge of each side (steepest bright-to-dark step), fits a line and intersects the four lines. No Arduino dependencies; host test with rendered scenes: `tests/tvdetect_test.cpp`.
+`camdetect.cpp` (runs inside TaskCam) lights one LED side at a time and sums up the difference images "side on minus off". The camera queues its frames (`CAMERA_GRAB_WHEN_EMPTY`, smoother LEDs in CAM mode), so each measurement only takes a frame whose driver timestamp (`Frame::getTimestampUs`) is newer than the LED change. `tvdetect.cpp` finds the TV edge of each side (steepest bright-to-dark step), fits a line and intersects the four lines. The corners are then set 1.25 % of the image size inside of the edge and rounded towards the center (`TVD_INSET`): the pixels right behind the edge are still lit, and sectors that see the glow of their own LEDs keep them on when the TV is dark. No Arduino dependencies; host test with rendered scenes: `tests/tvdetect_test.cpp`.
 
 ### WiFi Modes
 - **Station Mode**: Connects to existing WiFi network

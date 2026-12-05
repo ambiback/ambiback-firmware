@@ -104,7 +104,7 @@ int main() {
   int fails = 0;
   for (auto& s : list) {
     int bad = 0;
-    float worst = 0;
+    float worst = 0, least = 100;
     TVRESULT r = TVD_OK;
     for (int seed = 0; seed < 25; seed++) {
       srand(seed + 1);
@@ -121,13 +121,17 @@ int main() {
       bool ok = (s.expect < 0 ? r != TVD_OK : r == s.expect);
       if (ok && r == TVD_OK)
         for (int i = 0; i < 4; i++) {
-          float e = fmaxf(fabsf(p[i * 2] - s.c[i].x), fabsf(p[i * 2 + 1] - s.c[i].y));
-          if (e > worst) worst = e;
-          if (e > s.tol) ok = false;
+          // Positive = inside of the real TV. Wanted: never outside, at most tol + inset + rounding inside
+          float ix = (p[i * 2] - s.c[i].x) * ((i == 0 || i == 2) ? 1 : -1);
+          float iy = (p[i * 2 + 1] - s.c[i].y) * (i < 2 ? 1 : -1);
+          float lo = fminf(ix, iy), hi = fmaxf(ix, iy);
+          if (lo < least) least = lo;
+          if (hi > worst) worst = hi;
+          if (lo < (s.dark >= 0 ? -s.tol : 0) || hi > s.tol + 2.5f) ok = false;
         }
       if (!ok) bad++;
     }
-    printf("%-22s %s  %d/25 wrong, max error %.1f%%, last result %d\n", s.name, bad ? "FAIL" : "ok  ", bad, worst, r);
+    printf("%-22s %s  %d/25 wrong, inside by %.1f%% to %.1f%%, last result %d\n", s.name, bad ? "FAIL" : "ok  ", bad, least > 99 ? 0 : least, worst, r);
     if (bad) fails++;
   }
   printf("%d scene(s) failed\n", fails);
