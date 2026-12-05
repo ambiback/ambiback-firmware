@@ -1,0 +1,21 @@
+AGENTS.md
+  s_45037309813716::t_b4a3f05cfa5ae7 1-620
+globalincludes.h
+  s_45037309813716::t_d4c2fd180fd32a 1-1005
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b3e6ab9806a8d08a6fb0a99b1c231cd9477155b2",
+  "prompts": {},
+  "sessions": {
+    "s_45037309813716": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0b97a488-c6a4-461c-8f69-7487a2375bee",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Andre Lorbach <1675286+alorbach@users.noreply.github.com>"
+    }
+  }
+}
