@@ -1794,6 +1794,62 @@ void handleGetStatusAsJson(AsyncWebServerRequest *request){
   request->send(response);
 }
 
+/* Diagnosis for /getdiagasjson: memory (free, largest block, lowest value since start),
+   WiFi power save mode and the run time of each task. The run times count up since start:
+   ask twice and take the difference to get the load of a task in that time. */
+void handleGetDiagAsJson(AsyncWebServerRequest *request){
+  AsyncResponseStream *response = request->beginResponseStream(APP_JSON);
+  ADD_CORS_HEADER(response);
+  const uint32_t capInt = MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL;
+  const uint32_t capExt = MALLOC_CAP_8BIT | MALLOC_CAP_SPIRAM;
+  wifi_ps_type_t ps = WIFI_PS_NONE;
+  int iPs = (esp_wifi_get_ps(&ps) == ESP_OK ? (int)ps : -1);
+  response->printf_P(PSTR("{
+	\"uptimems\": %llu,
+"), (unsigned long long)(esp_timer_get_time() / 1000ULL));
+  response->printf_P(PSTR("	\"wifips\": %d,
+"), iPs);   /* 0 none, 1 min modem, 2 max modem */
+  response->printf_P(PSTR("	\"wifirssi\": %d,
+"), WiFi.RSSI());
+  response->printf_P(PSTR("	\"intfree\": %u,
+	\"intlargest\": %u,
+	\"intminfree\": %u,
+"),
+    (unsigned)heap_caps_get_free_size(capInt), (unsigned)heap_caps_get_largest_free_block(capInt), (unsigned)heap_caps_get_minimum_free_size(capInt));
+  response->printf_P(PSTR("	\"psramfree\": %u,
+	\"psramlargest\": %u,
+	\"psramminfree\": %u,
+"),
+    (unsigned)(psramFound() ? heap_caps_get_free_size(capExt) : 0), (unsigned)(psramFound() ? heap_caps_get_largest_free_block(capExt) : 0),
+    (unsigned)(psramFound() ? heap_caps_get_minimum_free_size(capExt) : 0));
+  response->printf_P(PSTR("	\"tasks\": ["));
+#if (configUSE_TRACE_FACILITY == 1) && (configGENERATE_RUN_TIME_STATS == 1)
+  const UBaseType_t nMax = 32;
+  TaskStatus_t* pTasks = (TaskStatus_t*)malloc(nMax * sizeof(TaskStatus_t));
+  if (pTasks != NULL) {
+    configRUN_TIME_COUNTER_TYPE total = 0;
+    UBaseType_t n = uxTaskGetSystemState(pTasks, nMax, &total);
+    for (UBaseType_t i = 0; i < n; i++) {
+      BaseType_t core = xTaskGetCoreID(pTasks[i].xHandle);
+      response->printf_P(PSTR("%s
+		{\"name\": \"%s\", \"core\": %d, \"prio\": %u, \"runtime\": %llu, \"stackfree\": %u}"),
+        (i == 0 ? "" : ","), pTasks[i].pcTaskName, (core == tskNO_AFFINITY ? -1 : (int)core), (unsigned)pTasks[i].uxCurrentPriority,
+        (unsigned long long)pTasks[i].ulRunTimeCounter, (unsigned)pTasks[i].usStackHighWaterMark);
+    }
+    free(pTasks);
+    response->printf_P(PSTR("
+	],
+	\"runtimetotal\": %llu
+}
+"), (unsigned long long)total);
+  } else
+#endif
+  response->printf_P(PSTR("]
+}
+"));
+  request->send(response);
+}
+
 /* Requests that wait for a result (UDP discovery, WiFi scan, firmware index) are paused with
    request->pause() and answered from the main loop (HandlePausedRequests, called by
    AmbiWebServer::handleClient). The handler returns at once, so async_tcp is never

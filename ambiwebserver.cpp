@@ -374,6 +374,7 @@ void AmbiWebServer::InitServer() {
 
   // Static JSON URLs
   pWebServer->on(PSTR("/getparamatersasjson"), HTTP_GET, &handleGetParametersAsJson);               // Get all the Parameters as JSON String
+  pWebServer->on(PSTR("/getdiagasjson"), HTTP_GET, &handleGetDiagAsJson);                           // Memory, WiFi power save and run time of each task
   pWebServer->on(PSTR("/getstatusasjson"), HTTP_GET, &handleGetStatusAsJson);                       // Get all the Status vars as JSON String
 # if defined(ENABLE_WIFI_AP)
   pWebServer->on(PSTR("/getprovisioningasjson"), HTTP_GET, &handleGetProvisioningAsJson);           // Get provisioning state as JSON String
