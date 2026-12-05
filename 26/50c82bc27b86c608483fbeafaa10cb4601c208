@@ -1,0 +1,33 @@
+ambiwebserver_api.cpp
+  s_45037309813716::t_d6cdf6f75bec9a 1797-1852
+ambiwebserver_handlers.h
+  s_45037309813716::t_d6cdf6f75bec9a 45
+README.md
+  s_45037309813716::t_d6cdf6f75bec9a 11
+camprocessor.cpp
+  s_45037309813716::t_d6cdf6f75bec9a 676-677
+README.de.md
+  s_45037309813716::t_d6cdf6f75bec9a 11
+ambiwebserver.cpp
+  s_45037309813716::t_d6cdf6f75bec9a 377
+AGENTS.md
+  s_45037309813716::t_d6cdf6f75bec9a 14,389
+globalincludes.h
+  s_45037309813716::t_d6cdf6f75bec9a 24
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2650c82bc27b86c608483fbeafaa10cb4601c208",
+  "prompts": {},
+  "sessions": {
+    "s_45037309813716": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0b97a488-c6a4-461c-8f69-7487a2375bee",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Andre Lorbach <1675286+alorbach@users.noreply.github.com>"
+    }
+  }
+}
