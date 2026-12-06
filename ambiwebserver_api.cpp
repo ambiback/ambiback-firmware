@@ -1799,14 +1799,19 @@ void handleGetStatusAsJson(AsyncWebServerRequest *request){
    WiFi power save mode and the run time of each task. The run times count up since start:
    ask twice and take the difference to get the load of a task in that time. */
 static volatile bool s_bWifiReconnectRequest = false;
+/* WiFi test switches (until restart). Bit 0: 802.11b rates off, bit 1: 802.11n off (no AMPDU) */
+static volatile int s_iWifiTestRequest = -1;
+static volatile int s_iWifiTest = 0;
+static volatile int s_iWifiTestErr11b = 0;
+static volatile int s_iWifiTestErrProto = 0;
+static uint32_t s_tWifiTestStartMs = 0;
 
 void handleGetDiagAsJson(AsyncWebServerRequest *request){
-  /* For tests: ?wifi11b=0 switches the old, slow 802.11b rates off, ?wifi11b=1 on again (until
-     restart). ?wifireconnect=1 connects again from the main loop, so the access point sees it. */
-  if (request->hasParam("wifi11b")) {
-    const bool b11b = (request->getParam("wifi11b")->value().toInt() != 0);
-    esp_wifi_set_protocol(WIFI_IF_STA, (b11b ? WIFI_PROTOCOL_11B : 0) | WIFI_PROTOCOL_11G | WIFI_PROTOCOL_11N);
-  }
+  /* For tests: ?wifitest=<bits> stops the WiFi, sets the switches and connects again (from the
+     main loop). Bit 0: 802.11b rates off, bit 1: 802.11n off. 0 = normal. Until restart.
+     ?wifireconnect=1 connects again from the main loop, so the access point sees it. */
+  if (request->hasParam("wifitest"))
+    s_iWifiTestRequest = (int)(request->getParam("wifitest")->value().toInt() & 3);
   if (request->hasParam("wifireconnect"))
     s_bWifiReconnectRequest = true;
   AsyncResponseStream *response = request->beginResponseStream(APP_JSON);
@@ -1828,7 +1833,14 @@ void handleGetDiagAsJson(AsyncWebServerRequest *request){
     response->printf_P(PSTR("\t\"apchannel\": %d,\n\t\"apphy\": \"%s%s%s\",\n"), (int)ap.primary, (ap.phy_11b ? "b" : ""), (ap.phy_11g ? "g" : ""), (ap.phy_11n ? "n" : ""));
   uint8_t bProto = 0;
   if (esp_wifi_get_protocol(WIFI_IF_STA, &bProto) == ESP_OK)
-    response->printf_P(PSTR("\t\"wifi11b\": %d,\n"), ((bProto & WIFI_PROTOCOL_11B) ? 1 : 0));
+    response->printf_P(PSTR("\t\"wifiproto\": %d,\n"), (int)bProto);   /* 1 = b, 2 = g, 4 = n */
+#if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3
+  wifi_phy_mode_t phyMode;
+  if (esp_wifi_sta_get_negotiated_phymode(&phyMode) == ESP_OK)
+    response->printf_P(PSTR("\t\"wifiphymode\": %d,\n"), (int)phyMode);   /* 1 = 11b, 2 = 11g, 4 = HT20, 5 = HT40 */
+#endif
+  response->printf_P(PSTR("\t\"wifitest\": %d,\n\t\"wifitesterr11b\": %d,\n\t\"wifitesterrproto\": %d,\n"),
+    (int)s_iWifiTest, (int)s_iWifiTestErr11b, (int)s_iWifiTestErrProto);
   relaypacestats pace;
   RelayPace_GetStats(&pace);
   response->printf_P(PSTR("\t\"relayskip\": %d,\n\t\"relayrttms\": %d,\n\t\"relaydropped\": %u,\n\t\"relaypingtimeouts\": %u,\n"),
@@ -2007,6 +2019,25 @@ void HandlePausedRequests() {
   if (s_bWifiReconnectRequest) {
     s_bWifiReconnectRequest = false;
     WiFi.reconnect();
+  }
+  if (s_iWifiTestRequest >= 0) {
+    const int iTest = s_iWifiTestRequest;
+    s_iWifiTestRequest = -1;
+    /* The 802.11b rates can only be changed while the WiFi is stopped */
+    esp_wifi_disconnect();
+    esp_wifi_stop();
+    s_iWifiTestErr11b = (int)esp_wifi_config_11b_rate(WIFI_IF_STA, (iTest & 1) != 0);
+    s_iWifiTestErrProto = (int)esp_wifi_set_protocol(WIFI_IF_STA, WIFI_PROTOCOL_11B | WIFI_PROTOCOL_11G | ((iTest & 2) ? 0 : WIFI_PROTOCOL_11N));
+    esp_wifi_start();
+    esp_wifi_connect();
+    s_iWifiTest = iTest;
+    s_tWifiTestStartMs = millis();
+    if (s_tWifiTestStartMs == 0) s_tWifiTestStartMs = 1;
+  }
+  /* Not connected 45 s after a test switch: restart, so the device can be reached again */
+  if (s_tWifiTestStartMs != 0 && millis() - s_tWifiTestStartMs > 45000) {
+    s_tWifiTestStartMs = 0;
+    if (!WiFi.isConnected()) ESP.restart();
   }
   struct Answer { AsyncWebServerRequestPtr pRequest; int iCode; String strJson; };
   std::list<Answer> answers;
