@@ -30,7 +30,7 @@ static volatile uint32_t s_nTimeouts = 0;
 static volatile uint32_t s_tLastFrameMs = 0;   /* 32 bit, so the ping task reads it in one piece */
 static int64_t s_tPrevFrameUs = 0;
 static int32_t s_iFrameUsAvg = 0;
-static int32_t s_iCredit = 1000;               /* 1000 = one frame may be sent */
+static int32_t s_iCredit = 1000;               /* 1000 = one frame may be sent, at most 2000 */
 
 static int relayPaceLimitFps() {
   const int iMax = global::GetRelayMaxFps();
@@ -153,10 +153,12 @@ bool RelayPace_AllowSend(uint32_t ipv4) {
     relayPaceStop();
   }
 
-  /* Spread the allowed frames evenly: every frame adds credit for the time since the last one */
+  /* Spread the allowed frames evenly: every frame adds credit for the time since the last one.
+     The cap must stay above one frame: credit left over after a frame belongs to the next one.
+     A cap of 1000 threw it away and let through only every 1st, 2nd or 3rd frame. */
   const int iFps = relayPaceTargetFps(bPace);
   s_iCredit += (int32_t)((tDelta * iFps) / 1000);
-  if (s_iCredit > 1000) s_iCredit = 1000;
+  if (s_iCredit > 2000) s_iCredit = 2000;
   if (s_iCredit >= 900) {      /* a little early is fine: frames do not arrive exactly on time */
     s_iCredit -= 1000;
     return true;
