@@ -310,7 +310,7 @@ Presets 12–14 are inspired by flickering light stimulation (FLS) and brain-wav
 
 ### Relay pacing, WiFi radio options, smooth fade
 Advanced settings for weak WiFi links (`setparam`, listed in `/getparamatersasjson`). Background: `AI/WIFI_RELAY_STUTTER.md`.
-- `relaypace` (0/1, default 1), `relaypacebadms` (30 to 2000, default 120), `relaypacegoodms` (5 to 1000, default 50, below the bad value), `relaymaxfps` (0 = no limit, 5 to 60): only with `ENABLE_RELAY`. The sender pings the receiver every 500 ms. A slow ping lowers the frames per second to 70 %, two fast pings raise them by 3. `relaymaxfps` also applies with pacing off. Sent frames are spread evenly (`relaypace.cpp`).
+- `relaypace` (0/1, default 1), `relaypacebadms` (30 to 2000, default 120), `relaypacegoodms` (5 to 1000, default 50, below the bad value), `relaymaxfps` (0 = no limit, 5 to 60): only with `ENABLE_RELAY`. The sender pings the receiver every 500 ms. A slow ping lowers the frames per second to 70 %, two fast pings raise them by 1. `relaymaxfps` also applies with pacing off. Sent frames are spread evenly (`relaypace.cpp`).
 - `wifino11b`, `wifino11n` (0/1, default 0): set in `global::ApplyWifiRadioOptions` once per start, before the first `WiFi.begin`. The 802.11b rates can only be changed while the WiFi is stopped, so a change takes effect after a restart.
 - `fadesmooth` (0/1, default 0): a new frame fades from the color shown now instead of jumping to the previous target first, and the fade length follows the average time between frames (`CalcDynamicDelayLength`) instead of the last one.
 
