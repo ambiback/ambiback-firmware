@@ -1,0 +1,110 @@
+# Stutter in relay mode: measurements and assessment
+
+Written 2026-12-06, firmware 0.5.242 (PR #28). Measured on one setup only.
+
+## Setup
+
+- Sender: M5Stack Timer Camera X (`ESP32_M5ST_CAM_TIMER_X`), CAM mode, about 38 camera frames per second, relay by UDP (`ambibackrelaymode` 1): one packet per LED frame (8 + 4 × LEDs bytes).
+- Receiver: AmbiBack bridge, firmware 0.5.241, same access point. Fade settings: `framelength` 10 ms, `framedelay` 90 ms, so each received frame fades in over 90 ms at 100 LED frames per second.
+- Access point: channel 12, 802.11b/g/n. Signal: camera -44 to -47 dBm, bridge -57 to -63 dBm.
+- Arduino core 3.3.7 (ESP-IDF 5.5). WiFi power save off (`WIFI_SETSLEEP`).
+- Tools: `/getdiagasjson` on the camera, `/getstatusasjson` on the bridge (`netfps`, `netdrpfps`), ping from a PC on the same network. Scripts polled every 5 to 7 seconds.
+
+## What happens
+
+1. For some minutes after a start or a WiFi reconnect, the link is fast: ping 10 to 30 ms, 37 frames per second reach the bridge.
+2. Then the radio link gets slow. The camera keeps sending about 37 packets per second, more than the link can carry.
+3. The WiFi driver queues up to 32 packets (`dynamic_tx_buf_num = 32`, fixed in the core's `WiFiGeneric.cpp`). The queue stays full. Every packet, LED data and web requests alike, waits up to about one second.
+4. The queued packets take about 20 KB of internal memory. Free internal memory drops from 64 KB to about 44 KB, at times to 25 KB.
+
+The memory drop is a result of the backlog, not its cause. The stutter the user sees is the LEDs showing frames that are up to a second old, arriving unevenly.
+
+## Measurements
+
+### Before the change (no pacing)
+
+| | fast phase | slow phase |
+|---|---|---|
+| Ping PC to camera | 12 to 32 ms | 350 to 914 ms |
+| Free internal memory | 64 to 67 KB | 39 to 44 KB, lowest 24.6 KB |
+| Frames reaching the bridge | 34 to 38 per second | 13 to 34 per second, all delayed, some dropped |
+| `writeTo` (UDP send) | 0.2 ms | 0.2 ms, fails about once per 5 s |
+
+The slow phase started after 160, 190, 265 and 650 s in four runs.
+
+### Ruled out
+
+| Suspect | Test | Result |
+|---|---|---|
+| WiFi power save | `wifips` read on the device | 0 (off) |
+| Camera clock | 10, 16 and 20 MHz | no difference |
+| CPU load on core 0 (WiFi) | task run times | about 90 % idle |
+| Web requests | requests during the fast phase | ping up to about 130 ms only, no slow phase |
+| Memory leak since 2023 | PSRAM and internal memory over 20 min, code review of the CAM + UDP relay path | no leak. One small leak outside this path: `Syslog` frees no AsyncUDP when syslog is switched off and on (under 100 bytes per switch, older than 2023) |
+| Signal strength | RSSI during the change to slow | unchanged (-44 to -47 dBm) |
+| 802.11b rates | `?wifitest=1`, 15 min and 1 h | 15 min fast once, but 10 min then slow in the 1 h run |
+| 802.11n / AMPDU aggregation | `?wifitest=2` (link negotiated 802.11g), 15 min | 12 min fast, then slow |
+
+### Sector table in PSRAM
+
+The camera's sector table (`camCalcCamPointAreas`) now always lives in PSRAM. Frame rate unchanged at 38 per second, 63 to 71 KB of internal memory free after start.
+
+### Pacing (`relaypace.cpp`)
+
+The camera pings the receiver every 500 ms. Ping above 120 ms (or no answer) sends only every second, third or fourth frame. Four pings below 50 ms in a row step back one level.
+
+Two hours, without any reconnect:
+
+| | first 5 min | following 1 h 55 min (slow phase) |
+|---|---|---|
+| Frames sent per second | 37 | 13 to 19 on average, at least 9 |
+| Pacing active | sometimes | 88 to 100 % of the samples |
+| Ping PC to camera | 15 to 25 ms | 63 to 103 ms on average; 18 of 956 samples above 250 ms |
+| Free internal memory | 57 to 61 KB | mostly above 50 KB, lowest 32 KB |
+| Failed UDP sends | 0 | 1 |
+
+The slow phase did not end by itself in two hours. No restart, the camera stayed reachable all the time.
+
+### WiFi reconnect during the slow phase
+
+`?wifireconnect=1`: after about 30 s 37 frames per second again, about 4 minutes later slow again. In one later run the link was slow right after the reconnect.
+
+### Test switch `?wifitest`
+
+The first version (`esp_wifi_set_protocol` on a running connection) had no effect. The current one stops the WiFi, sets the 802.11b rates (`esp_wifi_config_11b_rate`) and the protocol, and connects again. The driver accepted both settings without errors. But in two of four attempts the camera did not connect within 45 s and restarted itself (safety restart in `HandlePausedRequests`). Fit for tests only.
+
+### Spot check during a slow phase
+
+| Target | Ping from the PC, average | Range |
+|---|---|---|
+| Router | 0 ms | |
+| Camera | 92 ms | 8 to 329 ms |
+| Bridge | 85 ms | 42 to 126 ms |
+
+The bridge had been running for 22 hours without a reconnect. Its ping in a fast phase was never measured, so this does not prove that the bridge or the router is involved.
+
+## Open questions
+
+- What triggers the slow phase? Not the signal, not 802.11b, not 802.11n. Left: the access point (channel 12, other networks or clients, its rate control), the bridge, or the WiFi driver of the camera.
+- Is the bridge slow too, or only busy? Next tests: ping the bridge in a fast phase for comparison; restart the bridge during a slow phase and see whether the camera gets fast again; change the router channel.
+- Does the pacing look smooth with the TV on? All pacing runs so far were with a dark picture.
+
+## Assessment: is the change enough?
+
+**For the stutter: probably yes, but not confirmed by eye.**
+
+- The backlog is gone. Without pacing the bridge got frames up to one second late. With pacing it gets fresh frames 10 to 20 times per second.
+- The bridge fades each frame in over 90 ms. At 13 frames per second there are about 77 ms between frames, so the fades join up and no hard steps should be visible. At 37 frames per second most fades were cut off anyway.
+- The memory no longer drops with the backlog (lowest 32 KB in two hours, without pacing 25 KB within 14 minutes).
+- No risk for setups without the problem: as long as the ping stays fast, every frame is sent. A receiver that never answers ping is not limited (same behaviour as before).
+
+**Not solved:**
+
+- The slow link itself. During a slow phase only about half the frames reach the LEDs. Fast changes in the picture (flashes, cuts) can be left out or arrive a few frames later than in the fast phase.
+- The frame rate jumps between about 10 and 37 per second while the ping varies. With the 90 ms fade this should not be visible, but that is an assumption.
+
+**Before merging:**
+
+1. Watch the LEDs with the TV on during a slow phase (pacing on). That is the actual test of the change.
+2. Remove the test switches `?wifitest` and `?wifireconnect` from `/getdiagasjson`. They answered their question, can disconnect or restart the device, and need no login. The read-only diagnosis stays.
+3. Untested: other device types, devices without PSRAM, relay by TCP (not paced), receivers that do not answer ping.
