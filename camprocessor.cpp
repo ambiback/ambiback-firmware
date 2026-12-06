@@ -673,8 +673,8 @@ bool CamProcessor::camCalcCamPointAreas(int frameWidth, int frameHeight) {
 
   /* Two bytes per pixel: the (up to) two sectors a pixel belongs to */
   size_t stTable = (size_t)frameWidth * frameHeight * 2;
-  uint8_t* pTable = (uint8_t*)(stTable <= CAM_TABLE_INTERNAL_MAX ? heap_caps_malloc(stTable, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) : NULL);
-  if (pTable == NULL) pTable = (uint8_t*)_malloc_psram(stTable);
+  /* In PSRAM when there is one: the internal memory is scarce and is needed by WiFi */
+  uint8_t* pTable = (uint8_t*)_malloc_psram(stTable);
   rectanglepoints* rectAreas = (rectanglepoints*)_malloc_psram(iDetailLevel * sizeof(rectanglepoints));
   if (pTable == NULL || rectAreas == NULL) {
     if (pTable) free(pTable);

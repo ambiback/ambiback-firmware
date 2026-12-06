@@ -15,6 +15,7 @@
 
 // Include libs that are required in code here
 #include "udpserver.h"
+#include "relaypace.h"
 #ifdef ENABLE_IR
 # include "irhelper.h"
 #endif
@@ -1123,6 +1124,10 @@ void LEDHelper::RelayLedData() {
     bRelayInitialized = global::InitializeAmbibackRelaymode();
 
   if ( bRelayInitialized ) {
+    /* Leave frames out while the packets pile up in the WiFi driver (see relaypace.h) */
+    if (global::GetAmbibackRelayMode() == RELAY_UDP && !RelayPace_AllowSend((uint32_t)global::GetAmbibackRelayIPAddr()))
+      return;
+
     // Create Buffer on stack for LED Data
     byte bBuf[MAX_PAKET_LEDDATA_LENGTH];
     byte* pbBuf = &bBuf[0]; // new byte[MAX_PAKET_LEDDATA_LENGTH];

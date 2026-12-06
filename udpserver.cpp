@@ -1,6 +1,7 @@
 // Include all needed files
 #include "globalincludes.h"
 #include "udpserver.h"
+#include "esp_timer.h"
 #include <cJSON.h>
 
 unsigned long timeSerialCheck = 0;
@@ -60,6 +61,13 @@ bool UdpServer::SendUdpDiscoverBroadcast() {
 }
 #endif
 
+static udpsendstats s_udpSend = { 0, 0, 0, 0, 0 };
+
+void UdpServer_GetSendStats(udpsendstats* pOut) {
+  *pOut = s_udpSend;
+  s_udpSend.maxUs = 0;
+}
+
 bool UdpServer::SendUdpBroadcast(byte* pbBuf, size_t stBufLen) {
 #if defined(ENABLE_WIFI_AP)
   if ( /* Send UDP Broadcast because we have AP Mode */
@@ -86,7 +94,14 @@ bool UdpServer::SendUdpMessage(byte* pbBuf, size_t stBufLen, IPAddress ip, int i
 #endif
       global::GetNetworkStarted()) {
     // Send broadcast into network
+    const int64_t tStart = esp_timer_get_time();
     size_t stBytesSend = this->GetAsyncUdp()->writeTo((const uint8_t*) pbBuf, stBufLen, ip, iPort);
+    const uint32_t nUs = (uint32_t)(esp_timer_get_time() - tStart);
+    /* Diagnosis only: the counters are not locked, a lost update does not matter */
+    if (stBytesSend > 0) s_udpSend.ok = s_udpSend.ok + 1; else s_udpSend.fail = s_udpSend.fail + 1;
+    if (nUs > 5000) s_udpSend.slow = s_udpSend.slow + 1;
+    if (nUs > s_udpSend.maxUs) s_udpSend.maxUs = nUs;
+    s_udpSend.sumUs = s_udpSend.sumUs + nUs;
     return (stBytesSend > 0 ? true : false);
   } else {
     return false;

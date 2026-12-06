@@ -51,8 +51,6 @@ enum CAMPOINTS {
 #define CAM_MARK_MAIN 0
 #define CAM_MARK_INNER 1
 #define CAM_MARK_SECTOR 2
-/* Sector tables up to this size are stored in the faster internal memory */
-#define CAM_TABLE_INTERNAL_MAX 10240
 #define CAM_MAX_CALC_LEDS_SIDE 15
 #define CAM_MIN_CALC_LEDS_SIDE 3
 #define CAM_DEFAULT_CALC_LEDS_SIDE 9
