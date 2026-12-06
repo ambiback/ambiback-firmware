@@ -5,7 +5,7 @@
  * 30 to 40 LED packets per second any more: the queue fills and every packet (LED data, web
  * requests) waits almost a second. A small ping to the receiver every 500 ms measures that
  * wait. A slow ping lowers the number of frames sent per second to 70 %, two fast pings in a
- * row raise it by 1 again. In between the rate stays. The frames that are sent are spread
+ * row raise it by 3 again. In between the rate stays. The frames that are sent are spread
  * evenly over time.
  *
  * Settings (global.h): pacing on/off, the ping times for "slow" and "fast", and a fixed upper

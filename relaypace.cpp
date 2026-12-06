@@ -13,9 +13,7 @@
 #define RELAYPACE_MIN_FPS 8          /* never fewer frames per second than this */
 #define RELAYPACE_TOP_FPS 100        /* "no limit": more than any sender delivers */
 #define RELAYPACE_DOWN_PERCENT 70    /* slow ping: rate * 0.7 */
-#define RELAYPACE_UP_FPS 1           /* fast ping RELAYPACE_GOOD_COUNT times in a row: rate + 1.
-                                        Slow on purpose: a faster rise reaches the limit of a weak link
-                                        again within seconds and the rate swings. */
+#define RELAYPACE_UP_FPS 3           /* fast ping RELAYPACE_GOOD_COUNT times in a row: rate + 3 */
 #define RELAYPACE_GOOD_COUNT 2
 #define RELAYPACE_IDLE_MS 5000       /* no frame for this long: stop the ping */
 
