@@ -1,0 +1,44 @@
+eepromhelper.cpp
+  s_45037309813716::t_1f87fc612e1463 100-108
+global.h
+  s_45037309813716::t_1f87fc612e1463 736-759,1020-1028
+ledhelper.h
+  s_45037309813716::t_1f87fc612e1463 110-114,329
+ambiwebserver_api.cpp
+  s_45037309813716::t_1f87fc612e1463 548-579,668-680,1656-1657,1757-1758,1853,1881-1883,1886-1887
+global.cpp
+  s_45037309813716::t_1f87fc612e1463 142-150,784-794
+relaypace.cpp
+  s_45037309813716::t_611a8a25c46e4e 3,13-18,23-25,30-38,41-50,52,54,65-67,71-73,85-88,116-117,122-135,137-162,164-165,169-170,179
+globalincludes.h
+  s_45037309813716::t_1f87fc612e1463 24,347-348
+ledhelper.cpp
+  s_45037309813716::t_1f87fc612e1463 124,638-642,1857-1859
+relaypace.h
+  s_45037309813716::t_611a8a25c46e4e 7-9,11-13,21-22
+global_wifi.cpp
+  s_45037309813716::t_6aad1c5c788ac5 84-107
+  s_45037309813716::t_1f87fc612e1463 8,48-83,109,685,743
+AGENTS.md
+  s_45037309813716::t_f451988a1fd7eb 14,311-316,396
+README.de.md
+  s_45037309813716::t_b77005a98d5eb3 11
+README.md
+  s_45037309813716::t_8b5fa938c23f17 11
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bcff0916bbcc18b6570b9958f3e750cffef9c02a",
+  "prompts": {},
+  "sessions": {
+    "s_45037309813716": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0b97a488-c6a4-461c-8f69-7487a2375bee",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Andre Lorbach <1675286+alorbach@users.noreply.github.com>"
+    }
+  }
+}
