@@ -5,7 +5,7 @@ Written 2026-12-06, firmware 0.5.242 (PR #28). Measured on one setup only.
 ## Setup
 
 - Sender: M5Stack Timer Camera X (`ESP32_M5ST_CAM_TIMER_X`), CAM mode, about 38 camera frames per second, relay by UDP (`ambibackrelaymode` 1): one packet per LED frame (8 + 4 × LEDs bytes).
-- Receiver: AmbiBack bridge, firmware 0.5.241, same access point. Fade settings: `framelength` 10 ms, `framedelay` 90 ms, so each received frame fades in over 90 ms at 100 LED frames per second.
+- Receiver: AmbiBack bridge (`ESP32_NAKED`), firmware 0.5.241, same access point. It shows 100 LED frames per second (`framelength` 10 ms) and fades each received frame in over the time since the previous frame (`CalcDynamicDelayLength`, at least 30 ms). The `framedelay` of 90 ms read once was such a momentary value, not a fixed setting.
 - Access point: channel 12, 802.11b/g/n. Signal: camera -44 to -47 dBm, bridge -57 to -63 dBm.
 - Arduino core 3.3.7 (ESP-IDF 5.5). WiFi power save off (`WIFI_SETSLEEP`).
 - Tools: `/getdiagasjson` on the camera, `/getstatusasjson` on the bridge (`netfps`, `netdrpfps`), ping from a PC on the same network. Scripts polled every 5 to 7 seconds.
@@ -94,17 +94,39 @@ The bridge had been running for 22 hours without a reconnect. Its ping in a fast
 **For the stutter: probably yes, but not confirmed by eye.**
 
 - The backlog is gone. Without pacing the bridge got frames up to one second late. With pacing it gets fresh frames 10 to 20 times per second.
-- The bridge fades each frame in over 90 ms. At 13 frames per second there are about 77 ms between frames, so the fades join up and no hard steps should be visible. At 37 frames per second most fades were cut off anyway.
+- The bridge fades each frame in over the time since the previous frame. With even frames this joins up. But a frame that arrives before the fade has ended first jumps to the previous target (`ProcessLedNextStep`), and pacing made the frame times uneven. That is the likely cause of the remaining stutter (see 0.5.243 below).
 - The memory no longer drops with the backlog (lowest 32 KB in two hours, without pacing 25 KB within 14 minutes).
 - No risk for setups without the problem: as long as the ping stays fast, every frame is sent. A receiver that never answers ping is not limited (same behaviour as before).
 
 **Not solved:**
 
 - The slow link itself. During a slow phase only about half the frames reach the LEDs. Fast changes in the picture (flashes, cuts) can be left out or arrive a few frames later than in the fast phase.
-- The frame rate jumps between about 10 and 37 per second while the ping varies. With the 90 ms fade this should not be visible, but that is an assumption.
+- The frame rate jumps between about 10 and 37 per second while the ping varies, so the time between frames varies too.
 
 **Before merging:**
 
 1. Watch the LEDs with the TV on during a slow phase (pacing on). That is the actual test of the change.
 2. Remove the test switches `?wifitest` and `?wifireconnect` from `/getdiagasjson`. They answered their question, can disconnect or restart the device, and need no login. The read-only diagnosis stays.
 3. Untested: other device types, devices without PSRAM, relay by TCP (not paced), receivers that do not answer ping.
+
+## Follow-up: 0.5.243 (PR #29)
+
+User feedback on 0.5.242 with the TV on: no long delay any more, but now and then still a little stuttering.
+
+Changes:
+
+- Pacing lowers the frames per second to 70 % on a slow ping and raises them by 3 after two fast pings. The frames sent are spread evenly (credit per elapsed time) instead of every second to fourth frame.
+- Settings: `relaypace`, `relaypacebadms`, `relaypacegoodms`, `relaymaxfps` (fixed upper limit), `wifino11b`, `wifino11n` (set once per start before the first connect), `fadesmooth` (bridge: fade from the color shown now, fade length = average of the last frame times).
+- The test switch `?wifitest` is gone.
+
+Measured on the same setup, camera and bridge on 0.5.243, `fadesmooth` on the bridge:
+
+| Phase | Frames sent per second (5-min averages) | Frames at the bridge | Ping PC to camera | Lowest free internal memory |
+|---|---|---|---|---|
+| 25 min, defaults | 27 to 33 (lowest sample 10) | 27 to 34 | 46 to 77 ms on average, two samples near 700 ms | 54.8 KB |
+| 20 min, `wifino11b` = 1 | 8 to 20 | 2 to 19 | 58 to 122 ms on average, many pings lost | 53.9 KB |
+
+- With the default settings, more frames reached the bridge than with the pacing of 0.5.242 in its slow phases (13 to 19 per second). The link state differs from run to run, so this is one comparison, not proof.
+- `wifino11b` = 1: three restarts, each connected within 7 s, the driver accepted the setting (return code 0). But the link got much worse: the bridge received fewer frames than the camera sent (packets lost), pings from the PC were lost, and after 19 minutes the camera answered only 2 of 30 pings. Back to normal after `wifino11b` = 0 and a restart. Keep this option off; it stays for tests only.
+- Whether `fadesmooth` removes the remaining stutter can only be judged by eye.
+
