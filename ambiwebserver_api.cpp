@@ -498,6 +498,7 @@ static bool isProtectedParam(const String& strParam) {
   static const char* const aProtected[] = {
     "setdeviceappass", "setdeviceapssid", "setwifiapenable", "setprovisioningenable", "setprovisioningtimeout",
     "setrelaytarget", "setrelaytodirect", "setrelaywifidirect", "setrelaymode",
+    "setrelaypace", "setrelaypacebadms", "setrelaypacegoodms", "setrelaymaxfps", "setwifino11b", "setwifino11n",
     "setdebugsyslogserver", "setdebugsyslogport", "setdebugsyslog", "setdebugserial", "setdebugultra", "setwififail",
     "sethuebridgeip", "sethuebridgeuser", "sethuebridgeclientkey"
   };
