@@ -1,0 +1,19 @@
+ambiwebserver_api.cpp
+  s_45037309813716::t_a79fb23a07128b 1802-1807,1810-1814,1836-1843,2023-2041
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "46be9bec864c1994b5602f4d22050bf691f36c96",
+  "prompts": {},
+  "sessions": {
+    "s_45037309813716": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0b97a488-c6a4-461c-8f69-7487a2375bee",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Andre Lorbach <1675286+alorbach@users.noreply.github.com>"
+    }
+  }
+}
