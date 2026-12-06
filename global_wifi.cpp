@@ -5,6 +5,7 @@
 # include "tcpserver.h"
 #endif
 #include "esp_wps.h"
+#include "esp_wifi.h"
 #include <GeneralUtils.h>
 #include "esp_crc.h"
 // NAT and DHCP server headers. NAT is not available in ESP32 2.0.x.
@@ -44,7 +45,68 @@ void global::HandleWifiMode(void) {
     );
   }
 }
+/* Sets the WiFi radio options before the first connect. The 802.11b rates can only be changed
+   while the WiFi is stopped, so this runs once per start, before WiFi.begin. Nothing happens
+   with the defaults. */
+void global::ApplyWifiRadioOptions(void) {
+  if (global::m_bWifiRadioApplied)
+    return;
+  if ((WiFi.getMode() & WIFI_MODE_STA) == 0)
+    return;
+  global::m_bWifiRadioApplied = true;
+  if (!global::m_bWifiNo11b && !global::m_bWifiNo11n)
+    return;
+  if (WiFi.isConnected()) {
+    _DBGPRINTF(PSTR("global:ApplyWifiRadioOptions: already connected, options apply after a restart\n"));
+    return;
+  }
+  if (global::m_bWifiNo11b) {
+    esp_wifi_stop();
+    global::m_iWifiRadioErr11b = (int)esp_wifi_config_11b_rate(WIFI_IF_STA, true);
+    esp_wifi_start();
+  }
+  global::m_iWifiRadioErrProto = (int)esp_wifi_set_protocol(WIFI_IF_STA,
+    WIFI_PROTOCOL_11B | WIFI_PROTOCOL_11G | (global::m_bWifiNo11n ? 0 : WIFI_PROTOCOL_11N));
+  _DBGPRINTF(PSTR("global:ApplyWifiRadioOptions: 11b rates %s (%d), 11n %s (%d)\n"),
+    (global::m_bWifiNo11b ? "off" : "on"), global::m_iWifiRadioErr11b,
+    (global::m_bWifiNo11n ? "off" : "on"), global::m_iWifiRadioErrProto);
+}
+void global::SetWifiNo11b(byte bNew, bool bEpprom) {
+  global::m_bWifiNo11b = (bNew != 0);
+  if (bEpprom)
+    global::m_pEepromHelper->SetSettingByte("WifiNo11b", (global::m_bWifiNo11b ? 1 : 0));
+}
+void global::SetWifiNo11n(byte bNew, bool bEpprom) {
+  global::m_bWifiNo11n = (bNew != 0);
+  if (bEpprom)
+    global::m_pEepromHelper->SetSettingByte("WifiNo11n", (global::m_bWifiNo11n ? 1 : 0));
+}
+/* Relay pacing settings (relaypace.cpp), here because global_relay.cpp is only built with ENABLE_RELAY */
+void global::SetRelayPace(byte bNew, bool bEpprom) {
+  global::m_bRelayPace = (bNew != 0 ? 1 : 0);
+  if (bEpprom)
+    global::m_pEepromHelper->SetSettingByte("RlyPace", global::m_bRelayPace);
+}
+void global::SetRelayPaceBadMs(int iNew, bool bEpprom) {
+  if (iNew < 30 || iNew > 2000) return;
+  global::m_iRelayPaceBadMs = iNew;
+  if (bEpprom)
+    global::m_pEepromHelper->SetSettingInt("RlyPaceBad", iNew);
+}
+void global::SetRelayPaceGoodMs(int iNew, bool bEpprom) {
+  if (iNew < 5 || iNew > 1000) return;
+  global::m_iRelayPaceGoodMs = iNew;
+  if (bEpprom)
+    global::m_pEepromHelper->SetSettingInt("RlyPaceGood", iNew);
+}
+void global::SetRelayMaxFps(int iNew, bool bEpprom) {
+  if (iNew != 0 && (iNew < 5 || iNew > 60)) return;
+  global::m_iRelayMaxFps = iNew;
+  if (bEpprom)
+    global::m_pEepromHelper->SetSettingInt("RlyMaxFps", iNew);
+}
 void global::HandleWifiConnectSetup(void) {
+  global::ApplyWifiRadioOptions();
   /* Try WIFI Connect */
   if (WiFi.SSID().length() > 0) {
     _DBGPRINTF(PSTR("global:HandleWifiConnectSetup: try WIFI connecting to %s ...\n"), WiFi.SSID().c_str() );
@@ -620,6 +682,7 @@ void global::HandleWifiCheck() {
 #endif
 
             /* Try WIFI Connect */
+            global::ApplyWifiRadioOptions();
             _DBGPRINTF(PSTR("global:HandleWifiCheck: try WIFI connecting to %s (key %d chars)...\n"), global::GetWifiSSID(), (int) strlen(global::GetWifiPassword()));
             WiFi.begin(global::GetWifiSSID(), global::GetWifiPassword());
 
@@ -677,6 +740,7 @@ bool global::ConnectWifiConfigured(char* szSSID, char* szKEY, bool bAsync) {
 
   // Set Mode if needed
   global::HandleWifiMode();
+  global::ApplyWifiRadioOptions();
   _DBGPRINTF(PSTR("global:ConnectWifiConfigured: after HandleWifiMode status=%s mode=%d apEnabled=%d apIP=%s\n"),
     global::GetWifiStatusTxt(WiFi.status()),
     WiFi.getMode(),

@@ -11,7 +11,7 @@
 - **RELAY Mode**: Forwards LED data to other AmbiBack devices
 - **DEMO Mode**: Test/demo functionality
 
-**Current Version**: 0.5.242
+**Current Version**: 0.5.243
 
 ### Multibuild Project
 
@@ -308,6 +308,12 @@ Presets 12–14 are inspired by flickering light stimulation (FLS) and brain-wav
 - LED effects (e.g. `setcolorblink`) are handed to the LED loop (`LEDHelper::RequestColorBlink`, run in `HandleLeds()`).
 - Strings shared between tasks (`AmbiWebServer` status/update strings, DreamScreen network name) are fixed buffers; read them with the copy functions, never keep a pointer.
 
+### Relay pacing, WiFi radio options, smooth fade
+Advanced settings for weak WiFi links (`setparam`, listed in `/getparamatersasjson`). Background: `AI/WIFI_RELAY_STUTTER.md`.
+- `relaypace` (0/1, default 1), `relaypacebadms` (30 to 2000, default 120), `relaypacegoodms` (5 to 1000, default 50, below the bad value), `relaymaxfps` (0 = no limit, 5 to 60): only with `ENABLE_RELAY`. The sender pings the receiver every 500 ms. A slow ping lowers the frames per second to 70 %, two fast pings raise them by 3. `relaymaxfps` also applies with pacing off. Sent frames are spread evenly (`relaypace.cpp`).
+- `wifino11b`, `wifino11n` (0/1, default 0): set in `global::ApplyWifiRadioOptions` once per start, before the first `WiFi.begin`. The 802.11b rates can only be changed while the WiFi is stopped, so a change takes effect after a restart.
+- `fadesmooth` (0/1, default 0): a new frame fades from the color shown now instead of jumping to the previous target first, and the fade length follows the average time between frames (`CalcDynamicDelayLength`) instead of the last one.
+
 ### TV corner detection
 `camdetect.cpp` (runs inside TaskCam) lights one LED side at a time and sums up the difference images "side on minus off". The camera queues its frames (`CAMERA_GRAB_WHEN_EMPTY`, smoother LEDs in CAM mode), so each measurement only takes a frame whose driver timestamp (`Frame::getTimestampUs`) is newer than the LED change. `tvdetect.cpp` finds the TV edge of each side (steepest bright-to-dark step), fits a line and intersects the four lines. The corners are then set 1.25 % of the image size inside of the edge and rounded towards the center (`TVD_INSET`): the pixels right behind the edge are still lit, and sectors that see the glow of their own LEDs keep them on when the TV is dark. No Arduino dependencies; host test with rendered scenes: `tests/tvdetect_test.cpp`.
 
@@ -387,7 +393,7 @@ WiFi events handled in `handleWiFiEvents()` function:
 ### Web API Endpoints
 - `GET /`: Main web interface
 - `GET /api/status`: System status JSON
-- `GET /getdiagasjson`: diagnosis: internal memory and PSRAM (free, largest block, lowest value since start), WiFi power save mode and channel, counters of the UDP messages sent (ok, failed, slower than 5 ms, longest and total time), state of the relay pacing (`relaypace.cpp`), run time and free stack of each task (run times count up: ask twice and take the difference)
+- `GET /getdiagasjson`: diagnosis: internal memory and PSRAM (free, largest block, lowest value since start), WiFi power save mode and channel, counters of the UDP messages sent (ok, failed, slower than 5 ms, longest and total time), state of the relay pacing (`relaypace.cpp`: allowed and incoming frames per second, ping time), WiFi radio options and their ESP-IDF return codes, run time and free stack of each task (run times count up: ask twice and take the difference)
 - `GET /api/parameters` or `GET /getparamatersasjson`: All settings JSON
 - `GET /setparam?param=<name>&value=<value>`: Parameter set (e.g. `param=setambientpreset&value=12`). Handled by `handleSetParameter` in `ambiwebserver_api.cpp`.
 - `GET /setpreset?param=<name>&value=<value>`: Preset set for color/brightness/motion/cam/hue (not ambient). Handled by `handleSetParameterPresets`.

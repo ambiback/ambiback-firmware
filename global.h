@@ -733,6 +733,30 @@ public:
   static bool GetRestoreLastLedMode(void) { return m_bRestoreLastLedMode; }
   static void SetRestoreLastLedMode(byte bNew, bool bEpprom);
   static void SetRestoreLastLedMode(byte bNew) { global::SetRestoreLastLedMode(bNew, true); }
+  /* WiFi radio options for tests with a weak link. Set before the first connect, so a change
+     takes effect after a restart. */
+  static bool GetWifiNo11b(void) { return m_bWifiNo11b; }
+  static void SetWifiNo11b(byte bNew, bool bEpprom);
+  static void SetWifiNo11b(byte bNew) { global::SetWifiNo11b(bNew, true); }
+  static bool GetWifiNo11n(void) { return m_bWifiNo11n; }
+  static void SetWifiNo11n(byte bNew, bool bEpprom);
+  static void SetWifiNo11n(byte bNew) { global::SetWifiNo11n(bNew, true); }
+  static void ApplyWifiRadioOptions(void);
+  static int GetWifiRadioErr11b(void) { return m_iWifiRadioErr11b; }
+  static int GetWifiRadioErrProto(void) { return m_iWifiRadioErrProto; }
+  /* Relay pacing (relaypace.h) */
+  static byte GetRelayPace(void) { return m_bRelayPace; }
+  static void SetRelayPace(byte bNew, bool bEpprom);
+  static void SetRelayPace(byte bNew) { global::SetRelayPace(bNew, true); }
+  static int GetRelayPaceBadMs(void) { return m_iRelayPaceBadMs; }
+  static void SetRelayPaceBadMs(int iNew, bool bEpprom);
+  static void SetRelayPaceBadMs(int iNew) { global::SetRelayPaceBadMs(iNew, true); }
+  static int GetRelayPaceGoodMs(void) { return m_iRelayPaceGoodMs; }
+  static void SetRelayPaceGoodMs(int iNew, bool bEpprom);
+  static void SetRelayPaceGoodMs(int iNew) { global::SetRelayPaceGoodMs(iNew, true); }
+  static int GetRelayMaxFps(void) { return m_iRelayMaxFps; }
+  static void SetRelayMaxFps(int iNew, bool bEpprom);
+  static void SetRelayMaxFps(int iNew) { global::SetRelayMaxFps(iNew, true); }
   
   static void SetWifiConnectCheck(bool bNew) { m_bWifiConnectCheck = bNew; }
   static void SetWifiTryWPS(bool bNew) { m_bWifiTryWPS = bNew; }
@@ -993,6 +1017,15 @@ private:
   static bool m_bWifiTryReConnect;
   static bool m_bForceWifiTryWPS;
   static bool m_bRestoreLastLedMode;
+  static bool m_bWifiNo11b;
+  static bool m_bWifiNo11n;
+  static bool m_bWifiRadioApplied;
+  static int m_iWifiRadioErr11b;
+  static int m_iWifiRadioErrProto;
+  static byte m_bRelayPace;
+  static int m_iRelayPaceBadMs;
+  static int m_iRelayPaceGoodMs;
+  static int m_iRelayMaxFps;
 # if defined(ENABLE_WIFI_AP)
   static bool m_bWifiProvisioningEnabled;
   static byte m_bWifiProvisioningTimeoutMinutes;

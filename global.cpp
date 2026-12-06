@@ -139,6 +139,15 @@ bool global::m_bWifiTryConnect = false;
 bool global::m_bWifiTryReConnect = false;
 bool global::m_bForceWifiTryWPS = FORCE_WIFIWPS_FIRSTTIME;
 bool global::m_bRestoreLastLedMode = false;
+bool global::m_bWifiNo11b = false;
+bool global::m_bWifiNo11n = false;
+bool global::m_bWifiRadioApplied = false;
+int global::m_iWifiRadioErr11b = -1;
+int global::m_iWifiRadioErrProto = -1;
+byte global::m_bRelayPace = 1;
+int global::m_iRelayPaceBadMs = DEFAULT_RELAY_PACE_BAD_MS;
+int global::m_iRelayPaceGoodMs = DEFAULT_RELAY_PACE_GOOD_MS;
+int global::m_iRelayMaxFps = 0;
 #if defined(ENABLE_WIFI_AP)
 bool global::m_bWifiProvisioningEnabled = true;
 byte global::m_bWifiProvisioningTimeoutMinutes = WIFI_PROVISIONING_BOOT_WINDOW_DEFAULT_MINUTES;
@@ -772,6 +781,17 @@ void global::EnableSysCoreWatchDog() {
 void global::CalcDynamicDelayLength(unsigned long lLastUpdate) {
   // --- Calc Dynamic DelayLength
   unsigned long lTimeDifference = millis() - lLastUpdate;
+
+  /* Smooth fade: average over about four frames, so one early or late frame changes the fade
+     length only a little. Long gaps (picture paused) count as 250 ms. */
+  if (global::m_pLedHelper->GetFadeSmooth()) {
+    long lMeasured = (lTimeDifference > 250 ? 250 : (long)lTimeDifference);
+    long lAvg = ((long)global::m_pLedHelper->GetDelayLength() * 3 + lMeasured) / 4;
+    if (lAvg < DEFAULT_FRAME_LENGTH * 3) lAvg = DEFAULT_FRAME_LENGTH * 3;
+    if ((int)lAvg != global::m_pLedHelper->GetDelayLength())
+      global::m_pLedHelper->SetDelayLength((int)lAvg, false);
+    return;
+  }
   int iDelayLength = int((lTimeDifference / DEFAULT_FRAME_LENGTH) * DEFAULT_FRAME_LENGTH); // Round DelayLength to frame length
 
   // Max Limit Delay to MAX_RELAY_DELAY_LENGTH !

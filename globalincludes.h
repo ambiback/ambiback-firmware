@@ -21,7 +21,7 @@
 #define AMBIBACK_MAJOR 0
 #define AMBIBACK_MINOR 5
 #define AMBIBACK_BUILD 231
-#define AMBIBACK_VERSION "0.5.242"
+#define AMBIBACK_VERSION "0.5.243"
 
 // Build information, shown in the web UI footer and in /getparamatersasjson.
 // The USB flasher sets AMBIBACK_BUILD_ID with a compiler flag (date, time and git commit).
@@ -344,6 +344,8 @@ WTFNESS NOT TESTED
 // Frame/Delay Max defaults
 # define MAX_FRAME_LENGTH 100
 # define MAX_DELAY_LENGTH 500 // Limit to 500ms!
+# define DEFAULT_RELAY_PACE_BAD_MS 120   // relay pacing: ping slower than this sends fewer frames
+# define DEFAULT_RELAY_PACE_GOOD_MS 50   // ... faster than this, twice in a row, more again
 // Relay Frame/Delay Max Defaults 
 # define MAX_RELAY_DELAY_LENGTH 100
 # define DEFAULT_RELAY_FRAME_LENGTH 15
