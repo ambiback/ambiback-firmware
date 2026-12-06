@@ -130,3 +130,38 @@ Measured on the same setup, camera and bridge on 0.5.243, `fadesmooth` on the br
 - `wifino11b` = 1: three restarts, each connected within 7 s, the driver accepted the setting (return code 0). But the link got much worse: the bridge received fewer frames than the camera sent (packets lost), pings from the PC were lost, and after 19 minutes the camera answered only 2 of 30 pings. Back to normal after `wifino11b` = 0 and a restart. Keep this option off; it stays for tests only.
 - Whether `fadesmooth` removes the remaining stutter can only be judged by eye.
 
+
+## Follow-up: credit cap and step size (2026-12-06, evening)
+
+User feedback with the TV on: runs well, little difference between the variants below.
+
+### Bug: the pacing threw away leftover credit
+
+With 37 frames per second coming in and 21 to 28 allowed, the camera sent 18.5 (30 min, camera up 8 hours). The credit was capped at one frame before the send decision, so the part left over after a frame was lost. Only every 1st, 2nd or 3rd frame got through (37, 18.5 or 12 per second). Fixed in c5a8892: the cap is now two frames. A simulation of the old and new cap confirmed it.
+
+### Three runs in the slow phase
+
+Same setup, 30 minutes each, polled every 10 to 14 s. Values are 5-minute averages from the start of the slow phase.
+
+| Version | Frames sent per second | At the bridge | Ping PC to camera (average) | Bridge samples below 15 |
+|---|---|---|---|---|
+| with the bug (fixed every 2nd frame) | 18.5 | 17 to 20 | 39 to 58 ms | 14 % |
+| fixed, rise +3 | 16 to 18 | 16 to 19 | 62 to 94 ms | 25 % |
+| fixed, rise +1 (9d6b35e) | 14.6 | 15.2 | 44 to 122 ms | 43 % |
+
+- The fix works (sent = allowed), but brings no more frames: the link carries about 18 to 20 per second. Fixed, the pacing reaches that limit, the ping gets slow and the rate swings between about 11 and 32.
+- Rising by 1 instead of 3 gave fewer frames and no calmer ping. Reverted (7588aca), +3 stays.
+- The bug run was the calmest: a steady rate just below the limit disturbs less than regulating up and down. `relaymaxfps` = 20 would give the same, but also caps the fast phase (37 frames per second). Not set; default stays "no limit".
+- Lowest free internal memory: 21 to 27 KB, each time at the change to the slow phase, before the pacing had lowered the rate. One run per variant; the link differs from evening to evening.
+
+### WiFi state in the slow phase
+
+Read from `/getdiagasjson` during a slow phase: `wifiphymode` 4 (802.11n HT20), `wifiproto` 7 (b/g/n), RSSI -45 dBm, power save off. The connection does not fall back to a worse mode; there is nothing to raise. What gets slow is below that (rate control or retries of the driver), which the public API does not show.
+
+The load is tiny: 37 packets of 8 + 4 × LEDs bytes per second, far below 1 Mbit/s. The driver queue does not fill because of too much data, but because packets wait for the air or are repeated.
+
+Ideas not built (the user decided to stop here):
+
+- **Reconnect automatically in a long slow phase:** measured, it gives about 4 minutes of fast phase, and every reconnect interrupts the LEDs for some seconds.
+- **Fixed send rate:** `esp_wifi_internal_set_fix_rate` (private API, `esp_private/wifi.h`) switches off the driver's rate choice and works on a running connection. It returns `ESP_ERR_NOT_SUPPORTED` while TX AMPDU is on, and the Arduino core 3.3.7 builds with `CONFIG_ESP_WIFI_AMPDU_TX_ENABLED` 1. So it would only work together with `wifino11n` = 1 (802.11b/g). It only helps if the driver's rate choice is the problem, not a busy channel or the access point.
+- Still open from above: change the router channel, restart the bridge during a slow phase.
