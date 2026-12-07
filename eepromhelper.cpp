@@ -97,6 +97,15 @@ void EEPROMHelper::LoadSettings() {
   _DBGPRINTF_VERBOSE(PSTR("EEPROMHelper: LoadSettings LedModeRest=%d\n"), bValue);
   global::SetRestoreLastLedMode(bValue, false);
 
+  /* WiFi radio options, relay pacing and smooth fade */
+  global::SetWifiNo11b((byte) g_Preferences.getChar("WifiNo11b", (char)0), false);
+  global::SetWifiNo11n((byte) g_Preferences.getChar("WifiNo11n", (char)0), false);
+  global::SetRelayPace((byte) g_Preferences.getChar("RlyPace", (char)1), false);
+  global::SetRelayPaceBadMs(g_Preferences.getInt("RlyPaceBad", DEFAULT_RELAY_PACE_BAD_MS), false);
+  global::SetRelayPaceGoodMs(g_Preferences.getInt("RlyPaceGood", DEFAULT_RELAY_PACE_GOOD_MS), false);
+  global::SetRelayMaxFps(g_Preferences.getInt("RlyMaxFps", 0), false);
+  global::m_pLedHelper->SetFadeSmooth((byte) g_Preferences.getChar("LedFadeSmooth", (char)0), false);
+
   /* Read ColorCorRed */
   bValue = (byte) g_Preferences.getChar("ColorCorRed", (char)255);
   _DBGPRINTF_VERBOSE(PSTR("EEPROMHelper: LoadSettings ColorCorRed=%d\n"), bValue);

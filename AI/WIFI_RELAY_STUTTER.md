@@ -5,7 +5,7 @@ Written 2026-12-06, firmware 0.5.242 (PR #28). Measured on one setup only.
 ## Setup
 
 - Sender: M5Stack Timer Camera X (`ESP32_M5ST_CAM_TIMER_X`), CAM mode, about 38 camera frames per second, relay by UDP (`ambibackrelaymode` 1): one packet per LED frame (8 + 4 × LEDs bytes).
-- Receiver: AmbiBack bridge, firmware 0.5.241, same access point. Fade settings: `framelength` 10 ms, `framedelay` 90 ms, so each received frame fades in over 90 ms at 100 LED frames per second.
+- Receiver: AmbiBack bridge (`ESP32_NAKED`), firmware 0.5.241, same access point. It shows 100 LED frames per second (`framelength` 10 ms) and fades each received frame in over the time since the previous frame (`CalcDynamicDelayLength`, at least 30 ms). The `framedelay` of 90 ms read once was such a momentary value, not a fixed setting.
 - Access point: channel 12, 802.11b/g/n. Signal: camera -44 to -47 dBm, bridge -57 to -63 dBm.
 - Arduino core 3.3.7 (ESP-IDF 5.5). WiFi power save off (`WIFI_SETSLEEP`).
 - Tools: `/getdiagasjson` on the camera, `/getstatusasjson` on the bridge (`netfps`, `netdrpfps`), ping from a PC on the same network. Scripts polled every 5 to 7 seconds.
@@ -94,17 +94,74 @@ The bridge had been running for 22 hours without a reconnect. Its ping in a fast
 **For the stutter: probably yes, but not confirmed by eye.**
 
 - The backlog is gone. Without pacing the bridge got frames up to one second late. With pacing it gets fresh frames 10 to 20 times per second.
-- The bridge fades each frame in over 90 ms. At 13 frames per second there are about 77 ms between frames, so the fades join up and no hard steps should be visible. At 37 frames per second most fades were cut off anyway.
+- The bridge fades each frame in over the time since the previous frame. With even frames this joins up. But a frame that arrives before the fade has ended first jumps to the previous target (`ProcessLedNextStep`), and pacing made the frame times uneven. That is the likely cause of the remaining stutter (see 0.5.243 below).
 - The memory no longer drops with the backlog (lowest 32 KB in two hours, without pacing 25 KB within 14 minutes).
 - No risk for setups without the problem: as long as the ping stays fast, every frame is sent. A receiver that never answers ping is not limited (same behaviour as before).
 
 **Not solved:**
 
 - The slow link itself. During a slow phase only about half the frames reach the LEDs. Fast changes in the picture (flashes, cuts) can be left out or arrive a few frames later than in the fast phase.
-- The frame rate jumps between about 10 and 37 per second while the ping varies. With the 90 ms fade this should not be visible, but that is an assumption.
+- The frame rate jumps between about 10 and 37 per second while the ping varies, so the time between frames varies too.
 
 **Before merging:**
 
 1. Watch the LEDs with the TV on during a slow phase (pacing on). That is the actual test of the change.
 2. Remove the test switches `?wifitest` and `?wifireconnect` from `/getdiagasjson`. They answered their question, can disconnect or restart the device, and need no login. The read-only diagnosis stays.
 3. Untested: other device types, devices without PSRAM, relay by TCP (not paced), receivers that do not answer ping.
+
+## Follow-up: 0.5.243 (PR #29)
+
+User feedback on 0.5.242 with the TV on: no long delay any more, but now and then still a little stuttering.
+
+Changes:
+
+- Pacing lowers the frames per second to 70 % on a slow ping and raises them by 3 after two fast pings. The frames sent are spread evenly (credit per elapsed time) instead of every second to fourth frame.
+- Settings: `relaypace`, `relaypacebadms`, `relaypacegoodms`, `relaymaxfps` (fixed upper limit), `wifino11b`, `wifino11n` (set once per start before the first connect), `fadesmooth` (bridge: fade from the color shown now, fade length = average of the last frame times).
+- The test switch `?wifitest` is gone.
+
+Measured on the same setup, camera and bridge on 0.5.243, `fadesmooth` on the bridge:
+
+| Phase | Frames sent per second (5-min averages) | Frames at the bridge | Ping PC to camera | Lowest free internal memory |
+|---|---|---|---|---|
+| 25 min, defaults | 27 to 33 (lowest sample 10) | 27 to 34 | 46 to 77 ms on average, two samples near 700 ms | 54.8 KB |
+| 20 min, `wifino11b` = 1 | 8 to 20 | 2 to 19 | 58 to 122 ms on average, many pings lost | 53.9 KB |
+
+- With the default settings, more frames reached the bridge than with the pacing of 0.5.242 in its slow phases (13 to 19 per second). The link state differs from run to run, so this is one comparison, not proof.
+- `wifino11b` = 1: three restarts, each connected within 7 s, the driver accepted the setting (return code 0). But the link got much worse: the bridge received fewer frames than the camera sent (packets lost), pings from the PC were lost, and after 19 minutes the camera answered only 2 of 30 pings. Back to normal after `wifino11b` = 0 and a restart. Keep this option off; it stays for tests only.
+- Whether `fadesmooth` removes the remaining stutter can only be judged by eye.
+
+
+## Follow-up: credit cap and step size (2026-12-06, evening)
+
+User feedback with the TV on: runs well, little difference between the variants below.
+
+### Bug: the pacing threw away leftover credit
+
+With 37 frames per second coming in and 21 to 28 allowed, the camera sent 18.5 (30 min, camera up 8 hours). The credit was capped at one frame before the send decision, so the part left over after a frame was lost. Only every 1st, 2nd or 3rd frame got through (37, 18.5 or 12 per second). Fixed in c5a8892: the cap is now two frames. A simulation of the old and new cap confirmed it.
+
+### Three runs in the slow phase
+
+Same setup, 30 minutes each, polled every 10 to 14 s. Values are 5-minute averages from the start of the slow phase.
+
+| Version | Frames sent per second | At the bridge | Ping PC to camera (average) | Bridge samples below 15 |
+|---|---|---|---|---|
+| with the bug (fixed every 2nd frame) | 18.5 | 17 to 20 | 39 to 58 ms | 14 % |
+| fixed, rise +3 | 16 to 18 | 16 to 19 | 62 to 94 ms | 25 % |
+| fixed, rise +1 (9d6b35e) | 14.6 | 15.2 | 44 to 122 ms | 43 % |
+
+- The fix works (sent = allowed), but brings no more frames: the link carries about 18 to 20 per second. Fixed, the pacing reaches that limit, the ping gets slow and the rate swings between about 11 and 32.
+- Rising by 1 instead of 3 gave fewer frames and no calmer ping. Reverted (7588aca), +3 stays.
+- The bug run was the calmest: a steady rate just below the limit disturbs less than regulating up and down. `relaymaxfps` = 20 would give the same, but also caps the fast phase (37 frames per second). Not set; default stays "no limit".
+- Lowest free internal memory: 21 to 27 KB, each time at the change to the slow phase, before the pacing had lowered the rate. One run per variant; the link differs from evening to evening.
+
+### WiFi state in the slow phase
+
+Read from `/getdiagasjson` during a slow phase: `wifiphymode` 4 (802.11n HT20), `wifiproto` 7 (b/g/n), RSSI -45 dBm, power save off. The connection does not fall back to a worse mode; there is nothing to raise. What gets slow is below that (rate control or retries of the driver), which the public API does not show.
+
+The load is tiny: 37 packets of 8 + 4 × LEDs bytes per second, far below 1 Mbit/s. The driver queue does not fill because of too much data, but because packets wait for the air or are repeated.
+
+Ideas not built (the user decided to stop here):
+
+- **Reconnect automatically in a long slow phase:** measured, it gives about 4 minutes of fast phase, and every reconnect interrupts the LEDs for some seconds.
+- **Fixed send rate:** `esp_wifi_internal_set_fix_rate` (private API, `esp_private/wifi.h`) switches off the driver's rate choice and works on a running connection. It returns `ESP_ERR_NOT_SUPPORTED` while TX AMPDU is on, and the Arduino core 3.3.7 builds with `CONFIG_ESP_WIFI_AMPDU_TX_ENABLED` 1. So it would only work together with `wifino11n` = 1 (802.11b/g). It only helps if the driver's rate choice is the problem, not a busy channel or the access point.
+- Still open from above: change the router channel, restart the bridge during a slow phase.

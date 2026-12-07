@@ -107,6 +107,11 @@ public:
     void SetDelayLength(int iNew) { this->SetDelayLength(iNew, true); }
 
     inline byte GetFrameSmoothing() { return m_bFrameSmoothing; }
+    /* Smooth fade: a new frame fades from the color shown now, and the fade length follows the
+       average time between frames instead of the last one */
+    inline bool GetFadeSmooth() { return m_bFadeSmooth; }
+    void SetFadeSmooth(byte bNew, bool bEpprom);
+    void SetFadeSmooth(byte bNew) { this->SetFadeSmooth(bNew, true); }
     void SetFrameSmoothing(byte bNew, bool bEpprom); 
     void SetFrameSmoothing(byte bNew) { this->SetFrameSmoothing(bNew, true); }
     void* GetVoidLedFramesPtr();
@@ -321,6 +326,7 @@ private:
     byte m_bFrameLength; 
     int m_iDelayLength;
     byte m_bFrameSmoothing; 
+    bool m_bFadeSmooth;
 
     // LED Setup Options
     byte m_bSetupVertical;

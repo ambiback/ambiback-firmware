@@ -1,5 +1,6 @@
 /* See relaypace.h */
 #include "globalincludes.h"
+#include "global.h"
 #include "relaypace.h"
 
 #if defined(ESP32)
@@ -9,29 +10,48 @@
 
 #define RELAYPACE_INTERVAL_MS 500
 #define RELAYPACE_TIMEOUT_MS 1000
-#define RELAYPACE_BAD_MS 120      /* slower than this: send fewer frames */
-#define RELAYPACE_GOOD_MS 50      /* faster than this ... */
-#define RELAYPACE_GOOD_COUNT 4    /* ... this often in a row: send more frames again */
-#define RELAYPACE_MAX_SKIP 3
-#define RELAYPACE_IDLE_MS 5000    /* no frame for this long: stop the ping */
+#define RELAYPACE_MIN_FPS 8          /* never fewer frames per second than this */
+#define RELAYPACE_TOP_FPS 100        /* "no limit": more than any sender delivers */
+#define RELAYPACE_DOWN_PERCENT 70    /* slow ping: rate * 0.7 */
+#define RELAYPACE_UP_FPS 3           /* fast ping RELAYPACE_GOOD_COUNT times in a row: rate + 3 */
+#define RELAYPACE_GOOD_COUNT 2
+#define RELAYPACE_IDLE_MS 5000       /* no frame for this long: stop the ping */
 
 static esp_ping_handle_t s_hPing = NULL;
 static uint32_t s_nPingIp = 0;
 static volatile bool s_bPingRuns = false;
-static volatile bool s_bAnswered = false;   /* the receiver answered at least once */
-static volatile int s_iSkip = 0;
+static volatile bool s_bAnswered = false;      /* the receiver answered at least once */
+static volatile int s_iPaceFps = RELAYPACE_TOP_FPS;   /* set by the ping callbacks */
+static volatile int s_iInFps = 0;
 static volatile int s_iRttMs = -1;
 static volatile int s_iGood = 0;
 static volatile uint32_t s_nDropped = 0;
 static volatile uint32_t s_nTimeouts = 0;
-static volatile int64_t s_tLastFrameUs = 0;
-static uint32_t s_nFrame = 0;
+static volatile uint32_t s_tLastFrameMs = 0;   /* 32 bit, so the ping task reads it in one piece */
+static int64_t s_tPrevFrameUs = 0;
+static int32_t s_iFrameUsAvg = 0;
+static int32_t s_iCredit = 1000;               /* 1000 = one frame may be sent, at most 2000 */
+
+static int relayPaceLimitFps() {
+  const int iMax = global::GetRelayMaxFps();
+  return (iMax > 0 ? iMax : RELAYPACE_TOP_FPS);
+}
 
 /* The callbacks run in the ping task */
+static void relayPaceSlower() {
+  s_iGood = 0;
+  int iBase = s_iPaceFps;
+  const int iIn = s_iInFps;
+  if (iIn > 0 && iBase > iIn) iBase = iIn;     /* start from what really goes out */
+  int iNew = (iBase * RELAYPACE_DOWN_PERCENT) / 100;
+  if (iNew < RELAYPACE_MIN_FPS) iNew = RELAYPACE_MIN_FPS;
+  s_iPaceFps = iNew;
+}
+
 static void relayPaceIdleCheck(esp_ping_handle_t hdl) {
-  if (esp_timer_get_time() - s_tLastFrameUs > (int64_t)RELAYPACE_IDLE_MS * 1000) {
+  if ((uint32_t)(esp_timer_get_time() / 1000) - s_tLastFrameMs > RELAYPACE_IDLE_MS) {
     s_bPingRuns = false;
-    s_iSkip = 0;
+    s_iPaceFps = RELAYPACE_TOP_FPS;
     s_iGood = 0;
     esp_ping_stop(hdl);
   }
@@ -42,14 +62,15 @@ static void relayPaceOnSuccess(esp_ping_handle_t hdl, void* args) {
   esp_ping_get_profile(hdl, ESP_PING_PROF_TIMEGAP, &nMs, sizeof(nMs));
   s_iRttMs = (int)nMs;
   s_bAnswered = true;
-  if (nMs > RELAYPACE_BAD_MS) {
-    s_iGood = 0;
-    if (s_iSkip < RELAYPACE_MAX_SKIP) s_iSkip = s_iSkip + 1;
-  } else if (nMs < RELAYPACE_GOOD_MS) {
+  if ((int)nMs > global::GetRelayPaceBadMs()) {
+    relayPaceSlower();
+  } else if ((int)nMs < global::GetRelayPaceGoodMs()) {
     s_iGood = s_iGood + 1;
     if (s_iGood >= RELAYPACE_GOOD_COUNT) {
       s_iGood = 0;
-      if (s_iSkip > 0) s_iSkip = s_iSkip - 1;
+      int iNew = s_iPaceFps + RELAYPACE_UP_FPS;
+      if (iNew > RELAYPACE_TOP_FPS) iNew = RELAYPACE_TOP_FPS;
+      s_iPaceFps = iNew;
     }
   } else {
     s_iGood = 0;
@@ -60,9 +81,11 @@ static void relayPaceOnSuccess(esp_ping_handle_t hdl, void* args) {
 static void relayPaceOnTimeout(esp_ping_handle_t hdl, void* args) {
   s_iRttMs = -1;
   s_nTimeouts = s_nTimeouts + 1;
-  s_iGood = 0;
   /* Only a receiver that answered before tells us something by not answering */
-  if (s_bAnswered && s_iSkip < RELAYPACE_MAX_SKIP) s_iSkip = s_iSkip + 1;
+  if (s_bAnswered)
+    relayPaceSlower();
+  else
+    s_iGood = 0;
   relayPaceIdleCheck(hdl);
 }
 
@@ -89,28 +112,64 @@ static void relayPaceStart(uint32_t ipv4) {
     }
     s_nPingIp = ipv4;
     s_bAnswered = false;
-    s_iSkip = 0;
-    s_iGood = 0;
   }
+  s_iPaceFps = RELAYPACE_TOP_FPS;
+  s_iGood = 0;
   s_bPingRuns = true;
   esp_ping_start(s_hPing);
 }
 
+static void relayPaceStop() {
+  if (s_hPing != NULL)
+    esp_ping_stop(s_hPing);
+  s_bPingRuns = false;
+  s_iPaceFps = RELAYPACE_TOP_FPS;
+  s_iGood = 0;
+}
+
+static int relayPaceTargetFps(bool bPace) {
+  int iFps = (bPace ? s_iPaceFps : RELAYPACE_TOP_FPS);
+  const int iLimit = relayPaceLimitFps();
+  return (iFps > iLimit ? iLimit : iFps);
+}
+
 bool RelayPace_AllowSend(uint32_t ipv4) {
-  s_tLastFrameUs = esp_timer_get_time();
-  if (ipv4 == 0) return true;
-  if (!s_bPingRuns || s_nPingIp != ipv4) relayPaceStart(ipv4);
-  s_nFrame++;
-  const int iSkip = s_iSkip;
-  if (iSkip > 0 && (s_nFrame % (uint32_t)(iSkip + 1)) != 0) {
-    s_nDropped = s_nDropped + 1;
-    return false;
+  const int64_t tNow = esp_timer_get_time();
+  s_tLastFrameMs = (uint32_t)(tNow / 1000);
+
+  /* Incoming frame rate, averaged over about 8 frames */
+  int64_t tDelta = (s_tPrevFrameUs != 0 ? tNow - s_tPrevFrameUs : 0);
+  s_tPrevFrameUs = tNow;
+  if (tDelta > 1000000) tDelta = 1000000;
+  if (tDelta > 0) {
+    s_iFrameUsAvg = (s_iFrameUsAvg == 0 ? (int32_t)tDelta : (s_iFrameUsAvg * 7 + (int32_t)tDelta) / 8);
+    if (s_iFrameUsAvg > 0) s_iInFps = (int)(1000000 / s_iFrameUsAvg);
   }
-  return true;
+
+  const bool bPace = (global::GetRelayPace() != 0 && ipv4 != 0);
+  if (bPace) {
+    if (!s_bPingRuns || s_nPingIp != ipv4) relayPaceStart(ipv4);
+  } else if (s_bPingRuns) {
+    relayPaceStop();
+  }
+
+  /* Spread the allowed frames evenly: every frame adds credit for the time since the last one.
+     The cap must stay above one frame: credit left over after a frame belongs to the next one.
+     A cap of 1000 threw it away and let through only every 1st, 2nd or 3rd frame. */
+  const int iFps = relayPaceTargetFps(bPace);
+  s_iCredit += (int32_t)((tDelta * iFps) / 1000);
+  if (s_iCredit > 2000) s_iCredit = 2000;
+  if (s_iCredit >= 900) {      /* a little early is fine: frames do not arrive exactly on time */
+    s_iCredit -= 1000;
+    return true;
+  }
+  s_nDropped = s_nDropped + 1;
+  return false;
 }
 
 void RelayPace_GetStats(relaypacestats* pOut) {
-  pOut->skip = s_iSkip;
+  pOut->targetFps = relayPaceTargetFps(global::GetRelayPace() != 0 && s_bPingRuns);
+  pOut->inFps = s_iInFps;
   pOut->rttMs = s_iRttMs;
   pOut->dropped = s_nDropped;
   pOut->timeouts = s_nTimeouts;
@@ -119,6 +178,6 @@ void RelayPace_GetStats(relaypacestats* pOut) {
 #else
 
 bool RelayPace_AllowSend(uint32_t ipv4) { return true; }
-void RelayPace_GetStats(relaypacestats* pOut) { pOut->skip = 0; pOut->rttMs = -1; pOut->dropped = 0; pOut->timeouts = 0; }
+void RelayPace_GetStats(relaypacestats* pOut) { pOut->targetFps = 0; pOut->inFps = 0; pOut->rttMs = -1; pOut->dropped = 0; pOut->timeouts = 0; }
 
 #endif

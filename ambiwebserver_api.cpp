@@ -498,6 +498,7 @@ static bool isProtectedParam(const String& strParam) {
   static const char* const aProtected[] = {
     "setdeviceappass", "setdeviceapssid", "setwifiapenable", "setprovisioningenable", "setprovisioningtimeout",
     "setrelaytarget", "setrelaytodirect", "setrelaywifidirect", "setrelaymode",
+    "setrelaypace", "setrelaypacebadms", "setrelaypacegoodms", "setrelaymaxfps", "setwifino11b", "setwifino11n",
     "setdebugsyslogserver", "setdebugsyslogport", "setdebugsyslog", "setdebugserial", "setdebugultra", "setwififail",
     "sethuebridgeip", "sethuebridgeuser", "sethuebridgeclientkey"
   };
@@ -545,6 +546,38 @@ void handleSetParameter(AsyncWebServerRequest *request) {
           // Name will be truncated in set function
           global::SetAmbibackSelectedDevice((char*) strValue.c_str());
           strResult = PSTR("Successfully set new value ") + strValue; 
+        } else if (strParam.equals("setrelaypace")) {
+          int iNew = strValue.toInt();
+          if (iNew == 0 || iNew == 1) {
+            global::SetRelayPace((byte)iNew);
+            strResult = PSTR("Successfully set new value ") + strValue;
+          } else {
+            strResult = strParam + PSTR(" invalid value");
+          }
+        } else if (strParam.equals("setrelaypacebadms")) {
+          int iNew = strValue.toInt();
+          if (iNew >= 30 && iNew <= 2000 && iNew > global::GetRelayPaceGoodMs()) {
+            global::SetRelayPaceBadMs(iNew);
+            strResult = PSTR("Successfully set new value ") + strValue;
+          } else {
+            strResult = strParam + PSTR(" invalid value");
+          }
+        } else if (strParam.equals("setrelaypacegoodms")) {
+          int iNew = strValue.toInt();
+          if (iNew >= 5 && iNew <= 1000 && iNew < global::GetRelayPaceBadMs()) {
+            global::SetRelayPaceGoodMs(iNew);
+            strResult = PSTR("Successfully set new value ") + strValue;
+          } else {
+            strResult = strParam + PSTR(" invalid value");
+          }
+        } else if (strParam.equals("setrelaymaxfps")) {
+          int iNew = strValue.toInt();
+          if (iNew == 0 || (iNew >= 5 && iNew <= 60)) {
+            global::SetRelayMaxFps(iNew);
+            strResult = PSTR("Successfully set new value ") + strValue;
+          } else {
+            strResult = strParam + PSTR(" invalid value");
+          }
         } else if (strParam.equals("setrelaytodirect")) {
           /* Convert to INT and check range */
           int iNew = strValue.toInt(); 
@@ -633,6 +666,19 @@ void handleSetParameter(AsyncWebServerRequest *request) {
           int iNewMode = strValue.toInt(); 
           global::SetWifiFailHandling((byte)iNewMode); 
           strResult = PSTR("Successfully set new value ") + strValue; 
+        } else if (strParam.equals("setwifino11b") || strParam.equals("setwifino11n") || strParam.equals("setfadesmooth")) {
+          int iNew = strValue.toInt();
+          if (iNew == 0 || iNew == 1) {
+            if (strParam.equals("setwifino11b"))
+              global::SetWifiNo11b((byte)iNew);
+            else if (strParam.equals("setwifino11n"))
+              global::SetWifiNo11n((byte)iNew);
+            else
+              global::m_pLedHelper->SetFadeSmooth((byte)iNew);
+            strResult = PSTR("Successfully set new value ") + strValue;
+          } else {
+            strResult = strParam + PSTR(" invalid value");
+          }
         } else if (strParam.equals("setrestorelastledmode")) {
           /* Convert to INT and check range */
           int iNew = strValue.toInt();
@@ -1608,6 +1654,8 @@ void handleGetParametersAsJson(AsyncWebServerRequest *request){
   response->printf_P(PSTR("\t\"brightness\": \"%d\",\n"), global::m_pLedHelper->GetBrightness());
   response->printf_P(PSTR("\t\"minimumluminosity\": \"%d\",\n"), global::m_pLedHelper->GetMinimumLuminosity()); 
   response->printf_P(PSTR("\t\"restorelastledmode\": \"%d\",\n"), global::GetRestoreLastLedMode());
+  response->printf_P(PSTR("\t\"wifino11b\": \"%d\",\n\t\"wifino11n\": \"%d\",\n\t\"fadesmooth\": \"%d\",\n"),
+    (global::GetWifiNo11b() ? 1 : 0), (global::GetWifiNo11n() ? 1 : 0), (global::m_pLedHelper->GetFadeSmooth() ? 1 : 0));
   response->printf_P(PSTR("\t\"ledmode\": \"%d\",\n"), global::m_pLedHelper->GetLedMode()); 
   response->printf_P(PSTR("\t\"ambientpreset\": \"%d\",\n"), global::GetAmbientPreset());
   response->printf_P(PSTR("\t\"ambientspeed\": \"%d\",\n"), global::GetAmbientSpeed());
@@ -1707,6 +1755,8 @@ void handleGetParametersAsJson(AsyncWebServerRequest *request){
   response->printf_P(PSTR("\t \"ambibackrelaydirect\": \"%d\",\n"), global::GetAmbibackRelayModeDirect());
   response->printf_P(PSTR("\t \"ambibackrelaywifidirect\": \"%d\",\n"), global::GetAmbibackWifiDirectMode());
   response->printf_P(PSTR("\t \"ambibackrelaymode\": \"%d\",\n"), global::GetAmbibackRelayMode());
+  response->printf_P(PSTR("\t \"relaypace\": \"%d\",\n\t \"relaypacebadms\": \"%d\",\n\t \"relaypacegoodms\": \"%d\",\n\t \"relaymaxfps\": \"%d\",\n"),
+    global::GetRelayPace(), global::GetRelayPaceBadMs(), global::GetRelayPaceGoodMs(), global::GetRelayMaxFps());
 #endif
 
   response->printf_P(PSTR("\t\"finished\": \"0\"\n")); 
@@ -1799,19 +1849,9 @@ void handleGetStatusAsJson(AsyncWebServerRequest *request){
    WiFi power save mode and the run time of each task. The run times count up since start:
    ask twice and take the difference to get the load of a task in that time. */
 static volatile bool s_bWifiReconnectRequest = false;
-/* WiFi test switches (until restart). Bit 0: 802.11b rates off, bit 1: 802.11n off (no AMPDU) */
-static volatile int s_iWifiTestRequest = -1;
-static volatile int s_iWifiTest = 0;
-static volatile int s_iWifiTestErr11b = 0;
-static volatile int s_iWifiTestErrProto = 0;
-static uint32_t s_tWifiTestStartMs = 0;
 
 void handleGetDiagAsJson(AsyncWebServerRequest *request){
-  /* For tests: ?wifitest=<bits> stops the WiFi, sets the switches and connects again (from the
-     main loop). Bit 0: 802.11b rates off, bit 1: 802.11n off. 0 = normal. Until restart.
-     ?wifireconnect=1 connects again from the main loop, so the access point sees it. */
-  if (request->hasParam("wifitest"))
-    s_iWifiTestRequest = (int)(request->getParam("wifitest")->value().toInt() & 3);
+  /* For tests: ?wifireconnect=1 connects again from the main loop, so the access point sees it */
   if (request->hasParam("wifireconnect"))
     s_bWifiReconnectRequest = true;
   AsyncResponseStream *response = request->beginResponseStream(APP_JSON);
@@ -1839,12 +1879,13 @@ void handleGetDiagAsJson(AsyncWebServerRequest *request){
   if (esp_wifi_sta_get_negotiated_phymode(&phyMode) == ESP_OK)
     response->printf_P(PSTR("\t\"wifiphymode\": %d,\n"), (int)phyMode);   /* 1 = 11b, 2 = 11g, 4 = HT20, 5 = HT40 */
 #endif
-  response->printf_P(PSTR("\t\"wifitest\": %d,\n\t\"wifitesterr11b\": %d,\n\t\"wifitesterrproto\": %d,\n"),
-    (int)s_iWifiTest, (int)s_iWifiTestErr11b, (int)s_iWifiTestErrProto);
+  /* Radio options as set at start: -1 = not set (default), 0 = ok, else the ESP-IDF error */
+  response->printf_P(PSTR("\t\"wifino11b\": %d,\n\t\"wifino11n\": %d,\n\t\"wifiradioerr11b\": %d,\n\t\"wifiradioerrproto\": %d,\n"),
+    (global::GetWifiNo11b() ? 1 : 0), (global::GetWifiNo11n() ? 1 : 0), global::GetWifiRadioErr11b(), global::GetWifiRadioErrProto());
   relaypacestats pace;
   RelayPace_GetStats(&pace);
-  response->printf_P(PSTR("\t\"relayskip\": %d,\n\t\"relayrttms\": %d,\n\t\"relaydropped\": %u,\n\t\"relaypingtimeouts\": %u,\n"),
-    pace.skip, pace.rttMs, (unsigned)pace.dropped, (unsigned)pace.timeouts);
+  response->printf_P(PSTR("\t\"relaytargetfps\": %d,\n\t\"relayinfps\": %d,\n\t\"relayrttms\": %d,\n\t\"relaydropped\": %u,\n\t\"relaypingtimeouts\": %u,\n"),
+    pace.targetFps, pace.inFps, pace.rttMs, (unsigned)pace.dropped, (unsigned)pace.timeouts);
   udpsendstats udp;
   UdpServer_GetSendStats(&udp);
   response->printf_P(PSTR("\t\"udpsendok\": %u,\n\t\"udpsendfail\": %u,\n\t\"udpsendslow\": %u,\n\t\"udpsendmaxus\": %u,\n\t\"udpsendsumus\": %llu,\n"),
@@ -2019,25 +2060,6 @@ void HandlePausedRequests() {
   if (s_bWifiReconnectRequest) {
     s_bWifiReconnectRequest = false;
     WiFi.reconnect();
-  }
-  if (s_iWifiTestRequest >= 0) {
-    const int iTest = s_iWifiTestRequest;
-    s_iWifiTestRequest = -1;
-    /* The 802.11b rates can only be changed while the WiFi is stopped */
-    esp_wifi_disconnect();
-    esp_wifi_stop();
-    s_iWifiTestErr11b = (int)esp_wifi_config_11b_rate(WIFI_IF_STA, (iTest & 1) != 0);
-    s_iWifiTestErrProto = (int)esp_wifi_set_protocol(WIFI_IF_STA, WIFI_PROTOCOL_11B | WIFI_PROTOCOL_11G | ((iTest & 2) ? 0 : WIFI_PROTOCOL_11N));
-    esp_wifi_start();
-    esp_wifi_connect();
-    s_iWifiTest = iTest;
-    s_tWifiTestStartMs = millis();
-    if (s_tWifiTestStartMs == 0) s_tWifiTestStartMs = 1;
-  }
-  /* Not connected 45 s after a test switch: restart, so the device can be reached again */
-  if (s_tWifiTestStartMs != 0 && millis() - s_tWifiTestStartMs > 45000) {
-    s_tWifiTestStartMs = 0;
-    if (!WiFi.isConnected()) ESP.restart();
   }
   struct Answer { AsyncWebServerRequestPtr pRequest; int iCode; String strJson; };
   std::list<Answer> answers;

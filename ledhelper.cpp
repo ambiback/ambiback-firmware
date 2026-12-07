@@ -121,6 +121,7 @@ LEDHelper::LEDHelper() {
   m_bFrameLength = DEFAULT_FRAME_LENGTH;
   m_iDelayLength = DEFAULT_DELAY_LENGTH;
   m_bFrameSmoothing = DEFAULT_FRAME_SMOOTHING;
+  m_bFadeSmooth = false;
   m_pLedFrames = NULL;
 
   m_bColorCorRed = 255;
@@ -634,6 +635,11 @@ void LEDHelper::SetDelayLength(int iNew, bool bEpprom) {
   }
 }
 
+void LEDHelper::SetFadeSmooth(byte bNew, bool bEpprom) {
+  m_bFadeSmooth = (bNew != 0);
+  if (bEpprom)
+    global::m_pEepromHelper->SetSettingByte("LedFadeSmooth", (m_bFadeSmooth ? 1 : 0));
+}
 void LEDHelper::SetFrameSmoothing(byte bNew, bool bEpprom) {
   if (  bNew >= DEFAULT_FRAME_SMOOTHING &&
         bNew <= DEFAULT_FRAME_MAX) {
@@ -1848,8 +1854,9 @@ void LEDHelper::ProcessLedNextStep() {
     if (this->GetIsNewLedData()) {
       _DBGPRINTF_ULTRA(PSTR("LEDHelper: ProcessLedNextStep NEW DATA at Step %d of %d\n"), i, iSteps);
 
-      // Copy last leds_next to m_leds1
-      memcpy(m_leds1, leds_next, MAX_LEDS * sizeof(struct CRGB));
+      // Copy last leds_next to m_leds1. Smooth fade: keep the color shown now as the start
+      if (!m_bFadeSmooth)
+        memcpy(m_leds1, leds_next, MAX_LEDS * sizeof(struct CRGB));
 
       // Copy new pixels over
       memcpy(leds_next, m_leds_next, MAX_LEDS * sizeof(struct CRGB));
