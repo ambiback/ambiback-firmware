@@ -160,6 +160,7 @@ public:
   int camCalcColorsArea(int x1, int y1, int x2, int y2, int x3, int y3);
   bool camCalcColorsIsPixelInside(int A, int x1, int y1, int x2, int y2, int x3, int y3, int x4, int y4, int x, int y);
   int camMarkArea(uint8_t* pTable, int frameWidth, int frameHeight, const rectanglepoints* a, int iSector, byte bMark, byte bMode);
+  void camMarkDetailArea(uint8_t* pTable, int frameWidth, int frameHeight, rectanglepoints* areas, int base, int level, bool horizontal);
 
 private:
   void* m_pVoidCamleds;

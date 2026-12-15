@@ -713,155 +713,64 @@ bool CamProcessor::camCalcCamPointAreas(int frameWidth, int frameHeight) {
   rectAreas[LEDSINGLECOLOR].bottomright.y = m_MainRectArea.bottomright.y;
   if (bMode != LED_MODE_CAM_SINGLE) {
     float flCalcHoriTop = 0, flCalcHoriBottom = 0, flCalcVertLeft = 0, flCalcVertRight = 0;
-    float topWidthDetail = 0, bottomWidthDetail = 0, leftHeightDetail = 0, rightHeightDetail = 0;
-    int detailAddBegin = 0, detailAddEnd = 0;
-    int iVertDiffLeft = 0, iVertDiffRight = 0, iVertDiffTop = 0, iVertDiffBottom = 0;
     int calcsteps = (bMode == LED_MODE_CAM_DETAIL ? bLevel : 1);
-    for (int iStep = 0; iStep < calcsteps; iStep++) {
-      int iCalcMulti = 100 / calcsteps;
-      int iCalcStep = (iStep * iCalcMulti);
-      int iCalcStepRev = ((calcsteps - iStep) * iCalcMulti);
-      int iLedIndex = iBaseLeft + iStep;
-      flCalcVertLeft = (leftHeight + (leftHeight / calcsteps) > rightHeight ? flInnerVert : ((float)(1.0f - (float)(rightHeight - leftHeight) / (float)(rightHeight)) * flInnerVert));
-      rectAreas[iLedIndex].topleft.x = m_MainRectArea.topleft.x;
-      rectAreas[iLedIndex].topleft.y = m_MainRectArea.topleft.y;
-      rectAreas[iLedIndex].bottomleft.x = m_MainRectArea.bottomleft.x;
-      rectAreas[iLedIndex].bottomleft.y = m_MainRectArea.bottomleft.y;
-      rectAreas[iLedIndex].topright.x = m_MainRectArea.topleft.x + ((topWidth * 100 * flCalcVertLeft) / 100);
-      rectAreas[iLedIndex].topright.y = (short)(m_MainRectArea.topleft.y - ((m_MainRectArea.topleft.y - m_MainRectArea.topright.y) * flCalcVertLeft));
-      rectAreas[iLedIndex].bottomright.x = m_MainRectArea.bottomleft.x + ((bottomWidth * 100 * flCalcVertLeft) / 100);
-      rectAreas[iLedIndex].bottomright.y = (short)(m_MainRectArea.bottomleft.y + ((m_MainRectArea.bottomright.y - m_MainRectArea.bottomleft.y) * flCalcVertLeft));
-      if (calcsteps > 1) {
-        topWidthDetail = rectAreas[iLedIndex].topright.x - rectAreas[iLedIndex].topleft.x;
-        bottomWidthDetail = rectAreas[iLedIndex].bottomright.x - rectAreas[iLedIndex].bottomleft.x;
-        leftHeightDetail = float(rectAreas[iLedIndex].bottomleft.y - rectAreas[iLedIndex].topleft.y) / float(calcsteps);
-        rightHeightDetail = float(rectAreas[iLedIndex].bottomright.y - rectAreas[iLedIndex].topright.y) / float(calcsteps);
-        if (bottomWidthDetail > topWidthDetail) {
-          iVertDiffLeft = rectAreas[iLedIndex].topleft.x - rectAreas[iLedIndex].bottomleft.x;
-          iVertDiffRight = rectAreas[iLedIndex].topright.x - rectAreas[iLedIndex].bottomright.x;
-          rectAreas[iLedIndex].topleft.x -= (iVertDiffLeft * iCalcStep) / 100;
-          rectAreas[iLedIndex].topright.x -= (iVertDiffRight * iCalcStep) / 100;
-          rectAreas[iLedIndex].bottomleft.x += (iVertDiffLeft * (iCalcStepRev)) / 100;
-          rectAreas[iLedIndex].bottomright.x += (iVertDiffRight * (iCalcStepRev)) / 100;
-        } else {
-          iVertDiffLeft = rectAreas[iLedIndex].bottomleft.x - rectAreas[iLedIndex].topleft.x;
-          iVertDiffRight = rectAreas[iLedIndex].bottomright.x - rectAreas[iLedIndex].topright.x;
-          rectAreas[iLedIndex].topleft.x += (iVertDiffLeft * iCalcStep) / 100;
-          rectAreas[iLedIndex].topright.x += (iVertDiffRight * iCalcStep) / 100;
-          rectAreas[iLedIndex].bottomleft.x -= (iVertDiffLeft * (iCalcStepRev)) / 100;
-          rectAreas[iLedIndex].bottomright.x -= (iVertDiffRight * (iCalcStepRev)) / 100;
-        }
-        rectAreas[iLedIndex].topleft.y += (short)(iStep * leftHeightDetail);
-        rectAreas[iLedIndex].topright.y += (short)(iStep * rightHeightDetail);
-        rectAreas[iLedIndex].bottomleft.y = rectAreas[iLedIndex].topleft.y + (short)leftHeightDetail;
-        rectAreas[iLedIndex].bottomright.y = rectAreas[iLedIndex].topright.y + (short)rightHeightDetail;
-      }
-      iLedIndex = iBaseRight + iStep;
-      flCalcVertRight = (rightHeight + (rightHeight / calcsteps) > leftHeight ? flInnerVert : ((float)(1.0f - (float)(leftHeight - rightHeight) / (float)(leftHeight)) * flInnerVert));
-      rectAreas[iLedIndex].topright.x = m_MainRectArea.topright.x;
-      rectAreas[iLedIndex].topright.y = m_MainRectArea.topright.y;
-      rectAreas[iLedIndex].bottomright.x = m_MainRectArea.bottomright.x;
-      rectAreas[iLedIndex].bottomright.y = m_MainRectArea.bottomright.y;
-      rectAreas[iLedIndex].topleft.x = m_MainRectArea.topright.x - ((topWidth * 100 * flCalcVertRight) / 100);
-      rectAreas[iLedIndex].topleft.y = (short)(m_MainRectArea.topright.y - ((m_MainRectArea.topright.y - m_MainRectArea.topleft.y) * flCalcVertRight));
-      rectAreas[iLedIndex].bottomleft.x = m_MainRectArea.bottomright.x - ((bottomWidth * 100 * flCalcVertRight) / 100);
-      rectAreas[iLedIndex].bottomleft.y = (short)(m_MainRectArea.bottomright.y - ((m_MainRectArea.bottomright.y - m_MainRectArea.bottomleft.y) * flCalcVertRight));
-      if (calcsteps > 1) {
-        topWidthDetail = rectAreas[iLedIndex].topright.x - rectAreas[iLedIndex].topleft.x;
-        bottomWidthDetail = rectAreas[iLedIndex].bottomright.x - rectAreas[iLedIndex].bottomleft.x;
-        leftHeightDetail = float(rectAreas[iLedIndex].bottomleft.y - rectAreas[iLedIndex].topleft.y) / float(calcsteps);
-        rightHeightDetail = float(rectAreas[iLedIndex].bottomright.y - rectAreas[iLedIndex].topright.y) / float(calcsteps);
-        if (bottomWidthDetail > topWidthDetail) {
-          iVertDiffLeft = rectAreas[iLedIndex].bottomleft.x - rectAreas[iLedIndex].topleft.x;
-          iVertDiffRight = rectAreas[iLedIndex].bottomright.x - rectAreas[iLedIndex].topright.x;
-          rectAreas[iLedIndex].topleft.x += (iVertDiffLeft * iCalcStep) / 100;
-          rectAreas[iLedIndex].topright.x += (iVertDiffRight * iCalcStep) / 100;
-          rectAreas[iLedIndex].bottomleft.x -= (iVertDiffLeft * (iCalcStepRev)) / 100;
-          rectAreas[iLedIndex].bottomright.x -= (iVertDiffRight * (iCalcStepRev)) / 100;
-        } else {
-          iVertDiffLeft = rectAreas[iLedIndex].topleft.x - rectAreas[iLedIndex].bottomleft.x;
-          iVertDiffRight = rectAreas[iLedIndex].topright.x - rectAreas[iLedIndex].bottomright.x;
-          rectAreas[iLedIndex].topleft.x -= (iVertDiffLeft * iCalcStep) / 100;
-          rectAreas[iLedIndex].topright.x -= (iVertDiffRight * iCalcStep) / 100;
-          rectAreas[iLedIndex].bottomleft.x += (iVertDiffLeft * (iCalcStepRev)) / 100;
-          rectAreas[iLedIndex].bottomright.x += (iVertDiffRight * (iCalcStepRev)) / 100;
-        }
-        rectAreas[iLedIndex].topleft.y += (short)(iStep * leftHeightDetail);
-        rectAreas[iLedIndex].topright.y += (short)(iStep * rightHeightDetail);
-        rectAreas[iLedIndex].bottomleft.y = rectAreas[iLedIndex].topleft.y + (short)leftHeightDetail;
-        rectAreas[iLedIndex].bottomright.y = rectAreas[iLedIndex].topright.y + (short)rightHeightDetail;
-      }
-      iLedIndex = iBaseTop + iStep;
-      flCalcHoriTop = (topWidth + (topWidth / calcsteps) > bottomWidth ? flInnerHori : ((float)(1.0f - (float)(bottomWidth - topWidth) / (float)(bottomWidth)) * flInnerHori));
-      rectAreas[iLedIndex].topleft.x = m_MainRectArea.topleft.x;
-      rectAreas[iLedIndex].topleft.y = m_MainRectArea.topleft.y;
-      rectAreas[iLedIndex].topright.x = m_MainRectArea.topright.x;
-      rectAreas[iLedIndex].topright.y = m_MainRectArea.topright.y;
-      rectAreas[iLedIndex].bottomleft.y = m_MainRectArea.topleft.y + ((leftHeight * 100 * flCalcHoriTop) / 100);
-      rectAreas[iLedIndex].bottomleft.x = (short)(m_MainRectArea.topleft.x + ((m_MainRectArea.bottomleft.x - m_MainRectArea.topleft.x) * flCalcHoriTop));
-      rectAreas[iLedIndex].bottomright.y = m_MainRectArea.topright.y + ((rightHeight * 100 * flCalcHoriTop) / 100);
-      rectAreas[iLedIndex].bottomright.x = (short)(m_MainRectArea.topright.x + ((m_MainRectArea.bottomright.x - m_MainRectArea.topright.x) * flCalcHoriTop));
-      if (calcsteps > 1) {
-        topWidthDetail = float(rectAreas[iLedIndex].topright.x - rectAreas[iLedIndex].topleft.x) / float(calcsteps);
-        detailAddBegin = (iStep == 0 ? ((rectAreas[iLedIndex].topright.x - rectAreas[iLedIndex].topleft.x) % calcsteps) / 2 : 0);
-        detailAddEnd = (iStep == calcsteps / 2 ? detailAddBegin : 0);
-        rectAreas[iLedIndex].topleft.x += (short)((iStep * topWidthDetail) + detailAddBegin);
-        rectAreas[iLedIndex].topright.x = rectAreas[iLedIndex].topleft.x + (short)topWidthDetail + detailAddEnd;
-        bottomWidthDetail = float(rectAreas[iLedIndex].bottomright.x - rectAreas[iLedIndex].bottomleft.x) / float(calcsteps);
-        detailAddBegin = (iStep == 0 ? ((rectAreas[iLedIndex].bottomright.x - rectAreas[iLedIndex].bottomleft.x) % calcsteps) / 2 : 0);
-        detailAddEnd = (iStep == calcsteps / 2 ? detailAddBegin : 0);
-        rectAreas[iLedIndex].bottomleft.x += (short)((iStep * bottomWidthDetail) + detailAddBegin);
-        rectAreas[iLedIndex].bottomright.x = rectAreas[iLedIndex].bottomleft.x + (short)bottomWidthDetail + detailAddEnd;
-        iVertDiffTop = rectAreas[iLedIndex].topright.y - rectAreas[iLedIndex].topleft.y;
-        iVertDiffBottom = rectAreas[iLedIndex].bottomright.y - rectAreas[iLedIndex].bottomleft.y;
-        rectAreas[iLedIndex].topleft.y += (iVertDiffTop * iCalcStep) / 100;
-        rectAreas[iLedIndex].topright.y -= (iVertDiffTop * iCalcStepRev) / 100;
-        rectAreas[iLedIndex].bottomleft.y += (iVertDiffBottom * iCalcStep) / 100;
-        rectAreas[iLedIndex].bottomright.y -= (iVertDiffBottom * iCalcStepRev) / 100;
-      }
-      iLedIndex = iBaseBottom + iStep;
-      flCalcHoriBottom = (bottomWidth + (bottomWidth / calcsteps) > topWidth ? flInnerHori : ((float)(1.0f - (float)(topWidth - bottomWidth) / (float)(topWidth)) * flInnerHori));
-      rectAreas[iLedIndex].bottomleft.x = m_MainRectArea.bottomleft.x;
-      rectAreas[iLedIndex].bottomleft.y = m_MainRectArea.bottomleft.y;
-      rectAreas[iLedIndex].bottomright.x = m_MainRectArea.bottomright.x;
-      rectAreas[iLedIndex].bottomright.y = m_MainRectArea.bottomright.y;
-      rectAreas[iLedIndex].topleft.y = m_MainRectArea.bottomleft.y - ((leftHeight * 100 * flCalcHoriBottom) / 100);
-      rectAreas[iLedIndex].topleft.x = (short)(m_MainRectArea.bottomleft.x + ((m_MainRectArea.topleft.x - m_MainRectArea.bottomleft.x) * flCalcHoriBottom));
-      rectAreas[iLedIndex].topright.y = m_MainRectArea.bottomright.y - ((rightHeight * 100 * flCalcHoriBottom) / 100);
-      rectAreas[iLedIndex].topright.x = (short)(m_MainRectArea.bottomright.x + ((m_MainRectArea.topright.x - m_MainRectArea.bottomright.x) * flCalcHoriBottom));
-      if (calcsteps > 1) {
-        topWidthDetail = float(rectAreas[iLedIndex].topright.x - rectAreas[iLedIndex].topleft.x) / float(calcsteps);
-        detailAddBegin = (iStep == 0 ? ((rectAreas[iLedIndex].topright.x - rectAreas[iLedIndex].topleft.x) % calcsteps) / 2 : 0);
-        detailAddEnd = (iStep == calcsteps / 2 ? detailAddBegin : 0);
-        rectAreas[iLedIndex].topleft.x += (short)((iStep * topWidthDetail) + detailAddBegin);
-        rectAreas[iLedIndex].topright.x = rectAreas[iLedIndex].topleft.x + (short)topWidthDetail + detailAddEnd;
-        bottomWidthDetail = float(rectAreas[iLedIndex].bottomright.x - rectAreas[iLedIndex].bottomleft.x) / float(calcsteps);
-        detailAddBegin = (iStep == 0 ? ((rectAreas[iLedIndex].bottomright.x - rectAreas[iLedIndex].bottomleft.x) % calcsteps) / 2 : 0);
-        detailAddEnd = (iStep == calcsteps / 2 ? detailAddBegin : 0);
-        rectAreas[iLedIndex].bottomleft.x += (short)((iStep * bottomWidthDetail) + detailAddBegin);
-        rectAreas[iLedIndex].bottomright.x = rectAreas[iLedIndex].bottomleft.x + (short)bottomWidthDetail + detailAddEnd;
-        iVertDiffTop = rectAreas[iLedIndex].topright.y - rectAreas[iLedIndex].topleft.y;
-        iVertDiffBottom = rectAreas[iLedIndex].bottomright.y - rectAreas[iLedIndex].bottomleft.y;
-        rectAreas[iLedIndex].topleft.y += (iVertDiffTop * iCalcStep) / 100;
-        rectAreas[iLedIndex].topright.y -= (iVertDiffTop * iCalcStepRev) / 100;
-        rectAreas[iLedIndex].bottomleft.y += (iVertDiffBottom * iCalcStep) / 100;
-        rectAreas[iLedIndex].bottomright.y -= (iVertDiffBottom * iCalcStepRev) / 100;
-      }
+    int iLedIndex = iBaseLeft;
+    flCalcVertLeft = (leftHeight + (leftHeight / calcsteps) > rightHeight ? flInnerVert : ((float)(1.0f - (float)(rightHeight - leftHeight) / (float)(rightHeight)) * flInnerVert));
+    rectAreas[iLedIndex].topleft.x = m_MainRectArea.topleft.x;
+    rectAreas[iLedIndex].topleft.y = m_MainRectArea.topleft.y;
+    rectAreas[iLedIndex].bottomleft.x = m_MainRectArea.bottomleft.x;
+    rectAreas[iLedIndex].bottomleft.y = m_MainRectArea.bottomleft.y;
+    rectAreas[iLedIndex].topright.x = m_MainRectArea.topleft.x + ((topWidth * 100 * flCalcVertLeft) / 100);
+    rectAreas[iLedIndex].topright.y = (short)(m_MainRectArea.topleft.y - ((m_MainRectArea.topleft.y - m_MainRectArea.topright.y) * flCalcVertLeft));
+    rectAreas[iLedIndex].bottomright.x = m_MainRectArea.bottomleft.x + ((bottomWidth * 100 * flCalcVertLeft) / 100);
+    rectAreas[iLedIndex].bottomright.y = (short)(m_MainRectArea.bottomleft.y + ((m_MainRectArea.bottomright.y - m_MainRectArea.bottomleft.y) * flCalcVertLeft));
+    iLedIndex = iBaseRight;
+    flCalcVertRight = (rightHeight + (rightHeight / calcsteps) > leftHeight ? flInnerVert : ((float)(1.0f - (float)(leftHeight - rightHeight) / (float)(leftHeight)) * flInnerVert));
+    rectAreas[iLedIndex].topright.x = m_MainRectArea.topright.x;
+    rectAreas[iLedIndex].topright.y = m_MainRectArea.topright.y;
+    rectAreas[iLedIndex].bottomright.x = m_MainRectArea.bottomright.x;
+    rectAreas[iLedIndex].bottomright.y = m_MainRectArea.bottomright.y;
+    rectAreas[iLedIndex].topleft.x = m_MainRectArea.topright.x - ((topWidth * 100 * flCalcVertRight) / 100);
+    rectAreas[iLedIndex].topleft.y = (short)(m_MainRectArea.topright.y - ((m_MainRectArea.topright.y - m_MainRectArea.topleft.y) * flCalcVertRight));
+    rectAreas[iLedIndex].bottomleft.x = m_MainRectArea.bottomright.x - ((bottomWidth * 100 * flCalcVertRight) / 100);
+    rectAreas[iLedIndex].bottomleft.y = (short)(m_MainRectArea.bottomright.y - ((m_MainRectArea.bottomright.y - m_MainRectArea.bottomleft.y) * flCalcVertRight));
+    iLedIndex = iBaseTop;
+    flCalcHoriTop = (topWidth + (topWidth / calcsteps) > bottomWidth ? flInnerHori : ((float)(1.0f - (float)(bottomWidth - topWidth) / (float)(bottomWidth)) * flInnerHori));
+    rectAreas[iLedIndex].topleft.x = m_MainRectArea.topleft.x;
+    rectAreas[iLedIndex].topleft.y = m_MainRectArea.topleft.y;
+    rectAreas[iLedIndex].topright.x = m_MainRectArea.topright.x;
+    rectAreas[iLedIndex].topright.y = m_MainRectArea.topright.y;
+    rectAreas[iLedIndex].bottomleft.y = m_MainRectArea.topleft.y + ((leftHeight * 100 * flCalcHoriTop) / 100);
+    rectAreas[iLedIndex].bottomleft.x = (short)(m_MainRectArea.topleft.x + ((m_MainRectArea.bottomleft.x - m_MainRectArea.topleft.x) * flCalcHoriTop));
+    rectAreas[iLedIndex].bottomright.y = m_MainRectArea.topright.y + ((rightHeight * 100 * flCalcHoriTop) / 100);
+    rectAreas[iLedIndex].bottomright.x = (short)(m_MainRectArea.topright.x + ((m_MainRectArea.bottomright.x - m_MainRectArea.topright.x) * flCalcHoriTop));
+    iLedIndex = iBaseBottom;
+    flCalcHoriBottom = (bottomWidth + (bottomWidth / calcsteps) > topWidth ? flInnerHori : ((float)(1.0f - (float)(topWidth - bottomWidth) / (float)(topWidth)) * flInnerHori));
+    rectAreas[iLedIndex].bottomleft.x = m_MainRectArea.bottomleft.x;
+    rectAreas[iLedIndex].bottomleft.y = m_MainRectArea.bottomleft.y;
+    rectAreas[iLedIndex].bottomright.x = m_MainRectArea.bottomright.x;
+    rectAreas[iLedIndex].bottomright.y = m_MainRectArea.bottomright.y;
+    rectAreas[iLedIndex].topleft.y = m_MainRectArea.bottomleft.y - ((leftHeight * 100 * flCalcHoriBottom) / 100);
+    rectAreas[iLedIndex].topleft.x = (short)(m_MainRectArea.bottomleft.x + ((m_MainRectArea.topleft.x - m_MainRectArea.bottomleft.x) * flCalcHoriBottom));
+    rectAreas[iLedIndex].topright.y = m_MainRectArea.bottomright.y - ((rightHeight * 100 * flCalcHoriBottom) / 100);
+    rectAreas[iLedIndex].topright.x = (short)(m_MainRectArea.bottomright.x + ((m_MainRectArea.topright.x - m_MainRectArea.bottomright.x) * flCalcHoriBottom));
+  }
+  int iPixelsTrue = camMarkArea(pTable, frameWidth, frameHeight, &rectAreas[LEDSINGLECOLOR], LEDSINGLECOLOR, CAM_MARK_MAIN, bMode);
+  if (m_MainInnerRectArea.topleft.x != -1)
+    iPixelsTrue -= camMarkArea(pTable, frameWidth, frameHeight, &m_MainInnerRectArea, LEDSINGLECOLOR, CAM_MARK_INNER, bMode);
+  rectAreas[LEDSINGLECOLOR].shPixelCount = iPixelsTrue;
+  rectAreas[LEDSINGLECOLOR].shPixelMinCount = (iPixelsTrue * global::GetCamMinPixelAmount()) / 100;
+  if (bMode == LED_MODE_CAM_DETAIL) {
+    camMarkDetailArea(pTable, frameWidth, frameHeight, rectAreas, iBaseTop, bLevel, true);
+    camMarkDetailArea(pTable, frameWidth, frameHeight, rectAreas, iBaseRight, bLevel, false);
+    camMarkDetailArea(pTable, frameWidth, frameHeight, rectAreas, iBaseBottom, bLevel, true);
+    camMarkDetailArea(pTable, frameWidth, frameHeight, rectAreas, iBaseLeft, bLevel, false);
+  } else if (bMode == LED_MODE_CAM_BAR) {
+    for (int i = 1; i < iDetailLevel; i += bLevel) {
+      iPixelsTrue = camMarkArea(pTable, frameWidth, frameHeight, &rectAreas[i], i, CAM_MARK_SECTOR, bMode);
+      rectAreas[i].shPixelCount = iPixelsTrue;
+      rectAreas[i].shPixelMinCount = (iPixelsTrue * global::GetCamMinPixelAmount()) / 100;
     }
-  }
-  int iLoop = 1, iStep = 1;
-  if (bMode == LED_MODE_CAM_BAR) {
-    iLoop = iDetailLevel;
-    iStep = bLevel;
-  } else if (bMode == LED_MODE_CAM_DETAIL) {
-    iLoop = iDetailLevel;
-  }
-  for (int i = 0; i < iLoop; i += (bMode != LED_MODE_CAM_SINGLE && i == LEDSINGLECOLOR ? 1 : iStep)) {
-    int iPixelsTrue = camMarkArea(pTable, frameWidth, frameHeight, &rectAreas[i], i, (i == LEDSINGLECOLOR ? CAM_MARK_MAIN : CAM_MARK_SECTOR), bMode);
-    if (i == LEDSINGLECOLOR && m_MainInnerRectArea.topleft.x != -1)
-      iPixelsTrue -= camMarkArea(pTable, frameWidth, frameHeight, &m_MainInnerRectArea, i, CAM_MARK_INNER, bMode);
-    rectAreas[i].shPixelCount = iPixelsTrue;
-    rectAreas[i].shPixelMinCount = (iPixelsTrue * global::GetCamMinPixelAmount()) / 100;
   }
 
   camGeoLock();
@@ -913,6 +822,89 @@ int CamProcessor::camMarkArea(uint8_t* pTable, int frameWidth, int frameHeight, 
     }
   }
   return iPixels;
+}
+
+/* Split a complete side at exact rational boundaries. Boundary pixels belong
+   to the following zone. This runs only when the sector table is rebuilt. */
+void CamProcessor::camMarkDetailArea(uint8_t* pTable, int frameWidth, int frameHeight,
+                                    rectanglepoints* areas, int base, int level, bool horizontal) {
+  const rectanglepoints strip = areas[base];
+  const auto pointAt = [level](const campoint& a, const campoint& b, int step) {
+    campoint p;
+    p.x = (short)(((int)a.x * (level - step) + (int)b.x * step) / level);
+    p.y = (short)(((int)a.y * (level - step) + (int)b.y * step) / level);
+    return p;
+  };
+  for (int i = 0; i < level; ++i) {
+    rectanglepoints& zone = areas[base + i];
+    if (horizontal) {
+      zone.topleft = pointAt(strip.topleft, strip.topright, i);
+      zone.topright = pointAt(strip.topleft, strip.topright, i + 1);
+      zone.bottomleft = pointAt(strip.bottomleft, strip.bottomright, i);
+      zone.bottomright = pointAt(strip.bottomleft, strip.bottomright, i + 1);
+    } else {
+      zone.topleft = pointAt(strip.topleft, strip.bottomleft, i);
+      zone.bottomleft = pointAt(strip.topleft, strip.bottomleft, i + 1);
+      zone.topright = pointAt(strip.topright, strip.bottomright, i);
+      zone.bottomright = pointAt(strip.topright, strip.bottomright, i + 1);
+    }
+    zone.shPixelCount = 0;
+    zone.shPixelMinCount = 0;
+  }
+  const int area = camCalcColorsArea(strip.topright.x, strip.topright.y, strip.bottomright.x, strip.bottomright.y, strip.bottomleft.x, strip.bottomleft.y) +
+                   camCalcColorsArea(strip.topright.x, strip.topright.y, strip.topleft.x, strip.topleft.y, strip.bottomleft.x, strip.bottomleft.y);
+  int x1 = max(0, (int)min(min(strip.topleft.x, strip.topright.x), min(strip.bottomleft.x, strip.bottomright.x)));
+  int x2 = min(frameWidth - 1, (int)max(max(strip.topleft.x, strip.topright.x), max(strip.bottomleft.x, strip.bottomright.x)));
+  int y1 = max(0, (int)min(min(strip.topleft.y, strip.topright.y), min(strip.bottomleft.y, strip.bottomright.y)));
+  int y2 = min(frameHeight - 1, (int)max(max(strip.topleft.y, strip.topright.y), max(strip.bottomleft.y, strip.bottomright.y)));
+  const campoint a0 = strip.topleft;
+  const campoint a1 = horizontal ? strip.topright : strip.bottomleft;
+  const campoint b0 = horizontal ? strip.bottomleft : strip.topright;
+  const campoint b1 = strip.bottomright;
+  // Precompute each shared line once; coefficients keep fractional endpoints exact.
+  struct Boundary { int64_t x, y, constant; } boundaries[CAM_MAX_CALC_LEDS_SIDE - 1];
+  for (int k = 1; k < level; ++k) {
+    const int64_t ax = (int64_t)a0.x * (level - k) + (int64_t)a1.x * k;
+    const int64_t ay = (int64_t)a0.y * (level - k) + (int64_t)a1.y * k;
+    const int64_t bx = (int64_t)b0.x * (level - k) + (int64_t)b1.x * k;
+    const int64_t by = (int64_t)b0.y * (level - k) + (int64_t)b1.y * k;
+    const int64_t dx = bx - ax, dy = by - ay;
+    const int64_t ref = dx * ((int64_t)a1.y * level - ay) - dy * ((int64_t)a1.x * level - ax);
+    Boundary& boundary = boundaries[k - 1];
+    if (ref != 0) {
+      const int sign = ref > 0 ? 1 : -1;
+      boundary.x = -dy * level * sign;
+      boundary.y = dx * level * sign;
+      boundary.constant = (dy * ax - dx * ay) * sign;
+    } else {
+      // A zero-depth strip has no transverse line. Project onto its length.
+      const int64_t alongX = (int64_t)a1.x - a0.x, alongY = (int64_t)a1.y - a0.y;
+      boundary.x = alongX * level;
+      boundary.y = alongY * level;
+      boundary.constant = -alongX * ax - alongY * ay;
+    }
+  }
+  for (int y = y1; y <= y2; ++y) {
+    for (int x = x1; x <= x2; ++x) {
+      if (!camCalcColorsIsPixelInside(area, strip.topright.x, strip.topright.y, strip.bottomright.x, strip.bottomright.y,
+                                      strip.bottomleft.x, strip.bottomleft.y, strip.topleft.x, strip.topleft.y, x, y))
+        continue;
+      uint8_t* sec = pTable + (y * frameWidth + x) * 2;
+      if (sec[0] == CAM_SECTOR_OUTSIDE || (sec[0] != CAM_SECTOR_NONE && sec[1] != CAM_SECTOR_NONE))
+        continue;
+      int zone = 0;
+      for (int k = 1; k < level; ++k) {
+        const Boundary& boundary = boundaries[k - 1];
+        if (boundary.x * x + boundary.y * y + boundary.constant >= 0) zone = k;
+        else break;
+      }
+      if (sec[0] == CAM_SECTOR_NONE) sec[0] = base + zone;
+      else sec[1] = base + zone;
+      ++areas[base + zone].shPixelCount;
+    }
+  }
+  for (int i = 0; i < level; ++i)
+    areas[base + i].shPixelMinCount = areas[base + i].shPixelCount * global::GetCamMinPixelAmount() / 100;
 }
 
 bool CamProcessor::camGeoLock() {
