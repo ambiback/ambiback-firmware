@@ -1,0 +1,25 @@
+README.md
+  s_77e3f59e543ceb::t_c94b13f57f8a3a 11
+README.de.md
+  s_77e3f59e543ceb::t_c94b13f57f8a3a 11
+AGENTS.md
+  s_77e3f59e543ceb::t_c94b13f57f8a3a 14
+globalincludes.h
+  s_77e3f59e543ceb::t_c94b13f57f8a3a 24
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c955ff82d300ae5b5680a8cbdc907dbec87c62d2",
+  "prompts": {},
+  "sessions": {
+    "s_77e3f59e543ceb": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27642-ff41-7301-86b0-142fa3cdc474",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "Andre Lorbach <1675286+alorbach@users.noreply.github.com>"
+    }
+  }
+}
