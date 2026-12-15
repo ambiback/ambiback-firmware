@@ -1,0 +1,19 @@
+AGENTS.md
+  s_77e3f59e543ceb::t_f5449b7e064d16 124,126,128-130,132-139,546,548
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "525781eba72002c4428e85334b9eb4bc2f1d97b0",
+  "prompts": {},
+  "sessions": {
+    "s_77e3f59e543ceb": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27642-ff41-7301-86b0-142fa3cdc474",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Andre Lorbach <1675286+alorbach@users.noreply.github.com>"
+    }
+  }
+}
