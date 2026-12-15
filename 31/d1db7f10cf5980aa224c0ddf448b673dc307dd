@@ -1,0 +1,22 @@
+camprocessor.cpp
+  s_77e3f59e543ceb::t_14d478fbd2f2cc 717-772,827-896,899-907
+  s_77e3f59e543ceb::t_db6e92615c5a48 897-898,908-909
+camprocessor.h
+  s_77e3f59e543ceb::t_d812eeb8e0ee21 163
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "31d1db7f10cf5980aa224c0ddf448b673dc307dd",
+  "prompts": {},
+  "sessions": {
+    "s_77e3f59e543ceb": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27642-ff41-7301-86b0-142fa3cdc474",
+        "model": "gpt-6-luna"
+      },
+      "human_author": "Andre Lorbach <1675286+alorbach@users.noreply.github.com>"
+    }
+  }
+}
