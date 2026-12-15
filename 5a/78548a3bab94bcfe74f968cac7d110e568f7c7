@@ -1,0 +1,25 @@
+ledhelper.cpp
+  s_77e3f59e543ceb::t_ca0448bb1d2ae0 25,1082-1089,1141-1142,1212-1214,1216-1218,1229,1235
+  s_77e3f59e543ceb::t_09c4ffc2054f59 1215,1244,1246
+camprocessor.h
+  s_77e3f59e543ceb::t_b6b386ba50ba5e 249
+camprocessor.cpp
+  s_77e3f59e543ceb::t_b6b386ba50ba5e 123,404-406,419,422-427,447,450
+  s_77e3f59e543ceb::t_f011bb2ca5130b 397-398,420-421,445-446,448-449
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5a78548a3bab94bcfe74f968cac7d110e568f7c7",
+  "prompts": {},
+  "sessions": {
+    "s_77e3f59e543ceb": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27642-ff41-7301-86b0-142fa3cdc474",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "Andre Lorbach <1675286+alorbach@users.noreply.github.com>"
+    }
+  }
+}
