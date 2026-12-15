@@ -246,6 +246,7 @@ private:
   int m_iAvrInside;
 
   void* m_pLedSmoothFrames; /* CRGB* for cam smoothing frames */
+  byte m_bCamSmoothHead; /* newest frame in the circular history */
   int* m_pBlackDetected;
   int m_iBlackDetectedSize;
 

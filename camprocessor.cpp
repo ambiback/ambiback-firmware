@@ -120,6 +120,7 @@ CamProcessor::CamProcessor() {
   m_pBlackDetected = (int*)calloc(1, m_iBlackDetectedSize);
   /* Allocated when smoothing is switched on, see SetCamSmoothEnable */
   m_pLedSmoothFrames = NULL;
+  m_bCamSmoothHead = 0;
   m_frameWidth = 0;
   m_frameHeight = 0;
   m_realframeWidth = 0;
@@ -393,15 +394,16 @@ void CamProcessor::camSetJpegProperties(int iFrameWidth, int* piJpgScale, int* p
 void CamProcessor::PreProcessCameraSmoothing(byte bIndex, int* piRed, int* piGreen, int* piBlue, void* pVoidLedFrames) {
   CRGB* pLedFrames = (CRGB*)pVoidLedFrames;
   if (pLedFrames == NULL) return;
-  int iFirstIdx = bIndex;
+  const byte bHead = m_bCamSmoothHead;
+  const CRGB* pNewest = pLedFrames + bHead * MAX_LEDS + bIndex;
   int iSmoothingSteps = 0;
   int iRed = *piRed;
   int iGreen = *piGreen;
   int iBlue = *piBlue;
   m_bCamSmoothFrameStep[bIndex] = (m_bCamSmoothCurrentMaxStep[bIndex] > 0 ? m_bCamSmoothMaxDiff / m_bCamSmoothCurrentMaxStep[bIndex] : m_bCamSmoothMaxDiff);
-  int iDiff = (iRed > (pLedFrames + iFirstIdx)->r ? iRed - (pLedFrames + iFirstIdx)->r : (pLedFrames + iFirstIdx)->r - iRed);
-  iDiff += (iGreen > (pLedFrames + iFirstIdx)->g ? iGreen - (pLedFrames + iFirstIdx)->g : (pLedFrames + iFirstIdx)->g - iGreen);
-  iDiff += (iBlue > (pLedFrames + iFirstIdx)->b ? iBlue - (pLedFrames + iFirstIdx)->b : (pLedFrames + iFirstIdx)->b - iBlue);
+  int iDiff = (iRed > pNewest->r ? iRed - pNewest->r : pNewest->r - iRed);
+  iDiff += (iGreen > pNewest->g ? iGreen - pNewest->g : pNewest->g - iGreen);
+  iDiff += (iBlue > pNewest->b ? iBlue - pNewest->b : pNewest->b - iBlue);
   if (global::GetCamAdaptiveGaincontrol() == 1 &&
       ((GetGainLastUpdateUp() + m_iWhiteAdaptiveChangeDelay) > millis() ||
        (GetGainLastUpdateDown() + m_iWhiteAdaptiveChangeDelay) > millis())) {
@@ -414,11 +416,15 @@ void CamProcessor::PreProcessCameraSmoothing(byte bIndex, int* piRed, int* piGre
   if (iSmoothingSteps < 0) iSmoothingSteps = 0;
   if (iSmoothingSteps > CAM_SMOOTH_FRAMES_MAX) iSmoothingSteps = CAM_SMOOTH_FRAMES_MAX;
   if (iSmoothingSteps > 0) {
-    for (byte z = 0; z < iSmoothingSteps; z++) {
-      int iAddIdx = z * MAX_LEDS;
-      *piRed += (pLedFrames + iAddIdx + bIndex)->r;
-      *piGreen += (pLedFrames + iAddIdx + bIndex)->g;
-      *piBlue += (pLedFrames + iAddIdx + bIndex)->b;
+    // The newest frame is at the head; older frames follow with wraparound.
+    const CRGB* pHistory = pLedFrames + bHead * MAX_LEDS;
+    int iBeforeWrap = CAM_SMOOTH_FRAMES_MAX - bHead;
+    for (int z = 0; z < iSmoothingSteps; z++) {
+      if (z == iBeforeWrap) pHistory = pLedFrames;
+      *piRed += pHistory[bIndex].r;
+      *piGreen += pHistory[bIndex].g;
+      *piBlue += pHistory[bIndex].b;
+      pHistory += MAX_LEDS;
     }
     *piRed = *piRed / (iSmoothingSteps + 1);
     *piGreen = *piGreen / (iSmoothingSteps + 1);
@@ -436,14 +442,12 @@ void CamProcessor::PostProcessCameraSmoothing(void* pVoidLedFrames, void* pVoidL
   CRGB* pLedFrames = (CRGB*)pVoidLedFrames;
   CRGB* pLedsNext = (CRGB*)pVoidLedsNext;
   if (pLedFrames == NULL) return;
-  int iMaxLedsCrgbSize = MAX_LEDS * sizeof(struct CRGB);
-  memmove((byte*)pLedFrames + iMaxLedsCrgbSize, pLedFrames, (CAM_SMOOTH_FRAMES_MAX - 1) * iMaxLedsCrgbSize);
-  memset(pLedFrames, 0, iMaxLedsCrgbSize);
-  for (int l = 0; l < numLeds; l++) {
-    (pLedFrames + l)->r = (pLedsNext + l)->r;
-    (pLedFrames + l)->g = (pLedsNext + l)->g;
-    (pLedFrames + l)->b = (pLedsNext + l)->b;
-  }
+  const byte bHead = m_bCamSmoothHead;
+  byte bNewHead = (bHead == 0 ? CAM_SMOOTH_FRAMES_MAX - 1 : bHead - 1);
+  CRGB* pNewFrame = pLedFrames + bNewHead * MAX_LEDS;
+  memcpy(pNewFrame, pLedsNext, numLeds * sizeof(struct CRGB));
+  memset(pNewFrame + numLeds, 0, (MAX_LEDS - numLeds) * sizeof(struct CRGB));
+  m_bCamSmoothHead = bNewHead;
 }
 
 /* Doubled area of a triangle */

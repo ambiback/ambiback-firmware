@@ -22,6 +22,7 @@
 
 #include "global.h"
 #include <math.h>
+#include <stddef.h>
 #if defined(ENABLE_CAM)
 #  include "camprocessor.h"
 #  include "camtask.h"
@@ -1078,15 +1079,14 @@ void LEDHelper::RelayPrepareDirectLedData(void) {
   /* Preprocess Led Colors also in RELAY Mode now! */
   this->PreProcessLedColors(&m_leds_next[0]);
 
-  /* Raw copy of m_leds_next into m_leds1 */
-  memcpy(m_leds1, m_leds_next, MAX_LEDS * sizeof(struct CRGB));
-
-  /* ZERO unused LEDs */
-  for (int k = (int)this->getNumLeds(); k < MAX_LEDS; k++) {
-    m_leds1[k].r = 0;
-    m_leds1[k].g = 0;
-    m_leds1[k].b = 0;
-  }
+  // Keep the unused tail black for later mode changes.
+  static_assert(sizeof(CRGB) == 3 && offsetof(CRGB, r) == 0 &&
+                offsetof(CRGB, g) == 1 && offsetof(CRGB, b) == 2,
+                "Relay requires a packed RGB CRGB layout");
+  const size_t numLeds = this->getNumLeds(); // m_numleds is a byte: 1..256
+  static_assert(MAX_LEDS >= 256, "Relay LED count must fit in the LED buffers");
+  memcpy(m_leds1, m_leds_next, numLeds * sizeof(CRGB));
+  memset(m_leds1 + numLeds, 0, (MAX_LEDS - numLeds) * sizeof(CRGB));
 }
 
 bool LEDHelper::RelayConnect(void) {
@@ -1138,6 +1138,8 @@ void LEDHelper::RelayLedData() {
     byte bBuf[MAX_PAKET_LEDDATA_LENGTH];
     byte* pbBuf = &bBuf[0]; // new byte[MAX_PAKET_LEDDATA_LENGTH];
     size_t stLenPaket = this->CreateLedNetPacket(pbBuf, MAX_PAKET_LEDDATA_LENGTH);
+    if (stLenPaket == 0)
+      return;
     bool bSendSuccess = false;
     this->IncrementSequence(); // Increment sequence number
 
@@ -1207,7 +1209,13 @@ void LEDHelper::RelayLedData() {
 
 // MAX_PAKET_LEDDATA_LENGTH
 size_t LEDHelper::CreateLedNetPacket(byte* pbBuf, size_t stBufLen) {
-  size_t lenReturn = 0;
+  const size_t numLeds = this->getNumLeds();
+  const size_t packetLen = NET_HEADLEN + numLeds * NET_CHUNKSIZE;
+  if (stBufLen < packetLen) {
+    global::errprintf_P(PSTR("LEDHelper:CreateLedNetPacket: insufficient BUFFER %u/%u \n"), (unsigned)packetLen, (unsigned)stBufLen);
+    return 0;
+  }
+
   byte* ptr = pbBuf;
   unsigned short shSequence = this->GetSequenceNumber();
   byte bSequenceLow = (byte)(shSequence & 0x00ff);
@@ -1218,29 +1226,24 @@ size_t LEDHelper::CreateLedNetPacket(byte* pbBuf, size_t stBufLen) {
   *ptr++ = 0xFF;
   *ptr++ = 0x13;
   *ptr++ = 0x37;
-  *ptr++ = this->m_numleds; // Stored count-1 (0=1 LED .. 255=256 LEDs); receiver decodes as (byte+1)
+  *ptr++ = (byte)(numLeds - 1); // Stored count-1 (0=1 LED .. 255=256 LEDs); receiver decodes as (byte+1)
   *ptr++ = bSequenceLow;    // Sequence LOW value, before 0x00 StartIndex
   *ptr++ = 0x01;            // enable CRC Check
   *ptr++ = 0x00;            // CRC check, being calced at the end
-  lenReturn += NET_HEADLEN;
 
   // add pixels to array! (getNumLeds() = m_numleds+1, so 1..256)
-  for (int bLed = 0; bLed < (int)this->getNumLeds(); bLed++)
+  for (size_t bLed = 0; bLed < numLeds; bLed++)
   {
     *ptr++ = (bLed == 0 ? bSequenceHigh : 0x00);  // First byte used as sequence High, others are reserved bytes
     *ptr++ = m_leds1[bLed].r;  // RED byte
     *ptr++ = m_leds1[bLed].g;  // GREEN byte
     *ptr++ = m_leds1[bLed].b;  // BLUE byte
-    lenReturn += NET_CHUNKSIZE;
-    if ((lenReturn + NET_CHUNKSIZE) >= stBufLen) {
-      global::errprintf_P(PSTR("LEDHelper:CreateLedNetPacket: insufficient BUFFER %d/%d \n"), lenReturn, stBufLen);
-    }
   }
 
   // Finally calc checksum
-  *(pbBuf + 7) = (byte) global::crc_8( pbBuf + NET_HEADLEN, lenReturn - NET_HEADLEN );
+  *(pbBuf + 7) = (byte) global::crc_8( pbBuf + NET_HEADLEN, packetLen - NET_HEADLEN );
 
-  return lenReturn;
+  return packetLen;
 }
 #endif
 
