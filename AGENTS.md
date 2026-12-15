@@ -121,17 +121,22 @@ Files changed:
 - Keep subject line under 72 characters when possible
 - Body can be more detailed, explaining the rationale
 
-### Verify builds in CI, not locally
+### Firmware builds for local device tests
 
-Do **not** build all device types locally. The `release-builds.yml` workflow builds all 14 devices in parallel on every push to a pull request that touches `.cpp`, `.h`, `.ino`, `web/` or `build/`. That is faster than a local build, which runs one device after the other.
+When the user requests a test on local hardware or firmware for such a test, **build firmware locally for every required device type and only those types**.
 
-1. Commit the change and push it to a pull request (open one if there is none yet).
-2. Wait for the CI checks (`build (<device>)`, `package`), e.g. `gh pr checks <number> --watch`.
-3. If a build fails, read its log (`gh run view <run-id> --log-failed`), fix it, push again.
+1. Identify the controllers that need new firmware for the test. Match their reported hardware or known model to the target IDs in `build/devices.json`.
+2. Build the current working tree once per distinct required target using `build/ci_build.py --device <id>` with the appropriate build arguments. For example, a camera-only test on an M5Stack Timer X needs only `m5camtx`. Include a relay receiver build only when the test requires new firmware on that receiver.
+3. Verify that each build produced its firmware binary. Report the target, result and binary path, or the specific failure. Host tests alone cannot supply firmware for hardware testing.
 
-- A local build of **one** device is fine for a quick check, e.g. when the CI log is not enough to find an error.
-- Do not add the `test-build` label on your own: it publishes the build to the web flasher. Ask the user first.
-- Report a change as "builds in CI", not as tested: CI builds do not replace a test on hardware.
+Keep the full device matrix in CI. A local test build does not require a commit, push or pull request. Flashing via USB or OTA and publishing builds require separate user authorization.
+
+### CI verification for pull requests
+
+For authorized pull requests, `release-builds.yml` builds the device matrix in parallel. Monitor the `build (<device>)` and `package` checks with `gh pr checks <number> --watch`. Inspect failures with `gh run view <run-id> --log-failed`. A targeted local build can help diagnose a failure.
+
+- Add the `test-build` label only with user approval because it publishes the build to the web flasher.
+- Report build results separately from tests performed on hardware.
 
 ## Core Architecture
 
@@ -538,9 +543,9 @@ The embedded web UI is built from `web/HTML/` and `web/HTML_MIN/`; the generated
 2. Set `ESP32_DEVICE_TYPE` in `globalincludes.h`
 3. Configure feature flags as needed
 4. Compile in Arduino IDE
-5. Upload via USB or OTA
+5. Upload via USB or OTA only when authorized by the user.
 
-Agents verify builds through the pull request CI instead, see [Verify builds in CI, not locally](#verify-builds-in-ci-not-locally).
+Agents follow [Firmware builds for local device tests](#firmware-builds-for-local-device-tests) or [CI verification for pull requests](#ci-verification-for-pull-requests) according to the requested task.
 
 ### Compiler Size Optimization
 Copy `platform.local.txt` to Arduino ESP32 package:
