@@ -28,17 +28,17 @@ Das Zielgerät wird in `globalincludes.h` über `ESP32_DEVICE_TYPE` gewählt. Pr
 
 ## Bauteile
 
-Diese Teile passen zu den Firmware-Zielen. Mit dem aktuellen Firmware-Stand sind sie noch nicht getestet.
+Diese Teile passen zu den Firmware-Zielen. Mit dem aktuellen Firmware-Stand sind sie noch nicht getestet. Tester gesucht: [Atom Lite mit WS2812B-Streifen](https://github.com/ambiback/ambiback-firmware/issues/33), [Kamera-Variante mit Timer Camera X und Atom Lite](https://github.com/ambiback/ambiback-firmware/issues/32) und [alle anderen Boards](https://github.com/ambiback/ambiback-firmware/issues/30).
 
 - [M5Stack Atom Lite](https://www.amazon.de/dp/B0CTGKJPRW?tag=ambiback-21): LED-Controller, Ziel `ESP32_M5ST_ATOMLITE`, LED-Daten an GPIO 26. Der AtomS3 Lite wird nicht unterstützt.
 - M5Stack Timer Camera X: Kamera, Ziel `ESP32_M5ST_CAM_TIMER_X`
-- [M5Stack Unit CamS3-5MP (U174-B)](https://docs.m5stack.com/en/unit/Unit_CamS3-5MP): Kamera mit LED-Ausgang und Hue, Ziel `ESP32_M5ST_CAMS3_5MP`. Der LED-Streifen hängt am Grove-Anschluss (Daten an G20). G20 ist zugleich die USB-Leitung: Nach einem Neustart bleibt USB 10 Sekunden lang an, danach übernimmt der LED-Streifen den Pin. Wer später über USB flashen will, steckt das Modul ein und startet den Web Flasher innerhalb dieser 10 Sekunden oder setzt vor dem Einstecken den Jumper von G0 auf GND. Updates über WLAN funktionieren wie gewohnt. Noch nicht auf Hardware getestet.
+- [M5Stack Unit CamS3-5MP (U174-B)](https://docs.m5stack.com/en/unit/Unit_CamS3-5MP): Kamera mit LED-Ausgang und Hue, Ziel `ESP32_M5ST_CAMS3_5MP`. Der LED-Streifen hängt am Grove-Anschluss (Daten an G20). G20 ist zugleich die USB-Leitung: Nach einem Neustart bleibt USB 10 Sekunden lang an, danach übernimmt der LED-Streifen den Pin. Wer später über USB flashen will, steckt das Modul ein und startet den Web Flasher innerhalb dieser 10 Sekunden oder setzt vor dem Einstecken den Jumper von G0 auf GND. Updates über WLAN funktionieren wie gewohnt. Noch nicht auf Hardware getestet, [Tester gesucht](https://github.com/ambiback/ambiback-firmware/issues/34).
 - [BTF-LIGHTING WS2812B, 5 m, 60 LEDs/m](https://www.amazon.de/dp/B01CDTEJBG?tag=ambiback-21)
 - [LEICKE Netzteil 5 V, 10 A](https://www.amazon.de/dp/B07YVBHH6K?tag=ambiback-21)
 - [WAGO-Klemmen 221-415](https://www.amazon.de/dp/B078XL56P7?tag=ambiback-21)
 - [Seeed Grove-Kabel, 4-polig](https://www.amazon.de/dp/B01CNZ9RJO?tag=ambiback-21)
 
-Die vollständige Liste steht auf der [AmbiBack-Teileseite](https://www.ambiback.de/selbstbau/teile/). Die Platine von [Andy Hofmann](https://github.com/ezcGman) liegt in [ambiback-hardware](https://github.com/ambiback/ambiback-hardware). Sie nutzt `G33` für die LED-Daten, `LEDCTRL_PIN` muss daher vom Standard 26 geändert werden (ungetestet). 3D-Druckdaten gibt es bei den [Baudaten](https://www.ambiback.de/selbstbau/druckdaten/).
+Die vollständige Liste steht auf der [AmbiBack-Teileseite](https://www.ambiback.de/selbstbau/teile/). Die Platine von [Andy Hofmann](https://github.com/ezcGman) liegt in [ambiback-hardware](https://github.com/ambiback/ambiback-hardware). Sie nutzt `G33` für die LED-Daten, `LEDCTRL_PIN` muss daher vom Standard 26 geändert werden (ungetestet, [Tester gesucht](https://github.com/ambiback/ambiback-hardware/issues/1)). 3D-Druckdaten gibt es bei den [Baudaten](https://www.ambiback.de/selbstbau/druckdaten/).
 
 *Die Amazon-Links sind Partnerlinks. Als Amazon-Partner verdiene ich an qualifizierten Verkäufen.*
 

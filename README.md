@@ -28,17 +28,17 @@ The target is selected through `ESP32_DEVICE_TYPE` in `globalincludes.h`. Exactl
 
 ## Parts
 
-These parts match the firmware targets. They have not yet been tested with the current firmware.
+These parts match the firmware targets. They have not yet been tested with the current firmware. Testers wanted: [Atom Lite with a WS2812B strip](https://github.com/ambiback/ambiback-firmware/issues/33), [camera build with Timer Camera X and Atom Lite](https://github.com/ambiback/ambiback-firmware/issues/32), and [any other board](https://github.com/ambiback/ambiback-firmware/issues/30).
 
 - [M5Stack Atom Lite](https://www.amazon.de/dp/B0CTGKJPRW?tag=ambiback-21): LED controller, target `ESP32_M5ST_ATOMLITE`, LED data on GPIO 26. The AtomS3 Lite is not supported.
 - M5Stack Timer Camera X: camera, target `ESP32_M5ST_CAM_TIMER_X`
-- [M5Stack Unit CamS3-5MP (U174-B)](https://docs.m5stack.com/en/unit/Unit_CamS3-5MP): camera with LED output and Hue, target `ESP32_M5ST_CAMS3_5MP`. The LED strip uses the Grove port (data on G20). G20 is also the USB line: after a restart USB stays on for 10 seconds, then the LED strip takes the pin. To flash over USB later, plug in and start the web flasher within these 10 seconds, or put the jumper from G0 to GND before plugging in. Updates over Wi-Fi work as usual. Not tested on hardware yet.
+- [M5Stack Unit CamS3-5MP (U174-B)](https://docs.m5stack.com/en/unit/Unit_CamS3-5MP): camera with LED output and Hue, target `ESP32_M5ST_CAMS3_5MP`. The LED strip uses the Grove port (data on G20). G20 is also the USB line: after a restart USB stays on for 10 seconds, then the LED strip takes the pin. To flash over USB later, plug in and start the web flasher within these 10 seconds, or put the jumper from G0 to GND before plugging in. Updates over Wi-Fi work as usual. Not tested on hardware yet, [testers wanted](https://github.com/ambiback/ambiback-firmware/issues/34).
 - [BTF-LIGHTING WS2812B, 5 m, 60 LEDs/m](https://www.amazon.de/dp/B01CDTEJBG?tag=ambiback-21)
 - [LEICKE 5 V, 10 A power supply](https://www.amazon.de/dp/B07YVBHH6K?tag=ambiback-21)
 - [WAGO 221-415 terminals](https://www.amazon.de/dp/B078XL56P7?tag=ambiback-21)
 - [Seeed Grove cable, 4-pin](https://www.amazon.de/dp/B01CNZ9RJO?tag=ambiback-21)
 
-The full list is on the [AmbiBack parts page](https://www.ambiback.de/en/diy/parts/). The PCB by [Andy Hofmann](https://github.com/ezcGman) is in [ambiback-hardware](https://github.com/ambiback/ambiback-hardware). It uses `G33` for LED data, so `LEDCTRL_PIN` has to be changed from the default 26 (untested). 3D print files are on the [build files page](https://www.ambiback.de/en/diy/3d-print/).
+The full list is on the [AmbiBack parts page](https://www.ambiback.de/en/diy/parts/). The PCB by [Andy Hofmann](https://github.com/ezcGman) is in [ambiback-hardware](https://github.com/ambiback/ambiback-hardware). It uses `G33` for LED data, so `LEDCTRL_PIN` has to be changed from the default 26 (untested, [testers wanted](https://github.com/ambiback/ambiback-hardware/issues/1)). 3D print files are on the [build files page](https://www.ambiback.de/en/diy/3d-print/).
 
 *The Amazon links are affiliate links. As an Amazon Associate I earn from qualifying purchases.*
 
