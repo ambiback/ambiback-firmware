@@ -1,0 +1,19 @@
+.github/workflows/release-builds.yml
+  s_aa049a65763d2d::t_cefb89e3ba8290 114-115,146-147
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b59cdd3838771952523ca3c003ce71c8fc2605ed",
+  "prompts": {},
+  "sessions": {
+    "s_aa049a65763d2d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "31fade3c-1aee-4ba6-abd9-6ee4d6734bcf",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Andre Lorbach <1675286+alorbach@users.noreply.github.com>"
+    }
+  }
+}
