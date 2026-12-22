@@ -47,6 +47,12 @@ public:
   bool changeResolution(const Resolution& resolution, int sleepFor = 500);
 
   /**
+   * @brief Send the current resolution to the sensor again, for a sensor that ignored it.
+   * @param other send another size instead, so that the next call is a real change.
+   */
+  bool resendResolution(bool other = false);
+
+  /**
    * @brief Capture a frame of picture.
    * @pre Camera is enabled.
    * @return the picture frame, or nullptr on error.

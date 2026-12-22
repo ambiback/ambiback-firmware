@@ -3,6 +3,7 @@
 #include "ambiwebserver.h"
 #include "ambiwebserver_handlers.h"
 #include "ambiwebserver_html.h"
+#include "jpegsize.h"
 
 #include <Update.h>
 #include "esp_task_wdt.h"
@@ -922,6 +923,7 @@ void TaskStreamCode(void * pvParameters) {
               memcpy(image->data, fb->buf, fb->len);
               image->width = fb->width;
               image->height = fb->height;
+              jpegSize(image->data, image->len, &image->width, &image->height);
             } else {
               image.reset();
             }

@@ -58,6 +58,22 @@ CameraClass::changeResolution(const Resolution& resolution, int sleepFor) {
   return true;
 }
 
+bool
+CameraClass::resendResolution(bool other) {
+  SensorLock lock;
+  sensor_t* sensor = esp_camera_sensor_get();
+  if (sensor == nullptr) {
+    return false;
+  }
+
+  const framesize_t frameSize = sensor->status.framesize;
+  const framesize_t otherSize = (frameSize == FRAMESIZE_VGA ? FRAMESIZE_QVGA : FRAMESIZE_VGA);
+  const bool ok = sensor->set_framesize(sensor, other ? otherSize : frameSize) == 0;
+  // The driver labels every frame with this value, it has to stay the wanted size
+  sensor->status.framesize = frameSize;
+  return ok;
+}
+
 std::unique_ptr<Frame>
 CameraClass::capture() {
   camera_fb_t* fb = esp_camera_fb_get();

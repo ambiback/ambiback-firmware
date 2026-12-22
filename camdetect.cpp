@@ -7,6 +7,7 @@
 #include "camprocessor.h"
 #include "camdetect.h"
 #include "tvdetect.h"
+#include "jpegsize.h"
 #include "ledhelper.h"
 #include "src/esp32cam/esp32cam.h"
 #include "esp_heap_caps.h"
@@ -117,7 +118,9 @@ static bool detectMeasure(int16_t* acc[TV_SIDES + 1], int sideMask, int sign, in
     /* Without a usable timestamp (should not happen): skip as many frames as there may be buffers */
     if (tsValid ? ts < since : dropped <= global::GetCamFrameBuffer()) { dropped++; continue; }
     if (!frame->isJpeg()) { damaged++; continue; }
-    if ((frame->getWidth() >> scale) != w || (frame->getHeight() >> scale) != h) { damaged++; continue; }
+    int fw = frame->getWidth(), fh = frame->getHeight();
+    jpegSize(frame->data(), frame->size(), &fw, &fh);
+    if ((fw >> scale) != w || (fh >> scale) != h) { damaged++; continue; }
     int16_t* pixels = acc[TV_SIDES];
     detectframe f = { pixels, w, h };
     if (!CamProcessor::camDecodeJpeg(frame->data(), frame->size(), scale, detectBlock, &f)) { damaged++; continue; }
@@ -191,6 +194,7 @@ void camDetectRun(void) {
     if (frame != nullptr && frame->isJpeg()) {
       w = frame->getWidth();
       h = frame->getHeight();
+      jpegSize(frame->data(), frame->size(), &w, &h);
     }
   }
   const int maxWidth = (psramFound() ? 200 : 100);
