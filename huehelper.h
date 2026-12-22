@@ -40,6 +40,9 @@
 #define HUE_GROUP_RETRY_FULL_MS 60000   // Wait before retrying when the bridge refused to create a group
 #define HUE_STREAM_CHECK_FIRST_MS 5000  // Check that the bridge streams: after the handshake ...
 #define HUE_STREAM_CHECK_MS 60000       // ... and then regularly
+#define HUE_BRIDGE_API2_SOFTWARE 1948086000UL  // First bridge software with API version 2
+#define HUE_START2_TRIES 3              // Failed starts through API version 2 before version 1 is tried
+#define HUE_START2_STACK 10240          // Stack of the short task for the HTTPS requests
 #define HUE_NO_LIGHT_RETRY_MS 5000      // Wait before checking again when no light is selected
 #define HUE_GROUP_EEPROM_KEY "HueGroupID"
 
