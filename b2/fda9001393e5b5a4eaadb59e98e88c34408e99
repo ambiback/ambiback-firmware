@@ -1,0 +1,30 @@
+global.h
+  s_aeddae003524c3::t_0d371b51c255e2 233-234,238
+camprocessor.cpp
+  s_aeddae003524c3::t_0d371b51c255e2 625-627
+AGENTS.md
+  s_aeddae003524c3::t_ebfe31d42e3991 34
+src/esp32cam/internal/sensor_compat.cpp
+  s_aeddae003524c3::t_ebfe31d42e3991 33-34
+  s_aeddae003524c3::t_0d371b51c255e2 139,143,156-158,162
+ambiwebserver.cpp
+  s_aeddae003524c3::t_ebfe31d42e3991 23
+  s_aeddae003524c3::t_0d371b51c255e2 35-36,879-883,909-913
+  s_aeddae003524c3::t_30bfe0b6f0080b 914-915
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b2fda9001393e5b5a4eaadb59e98e88c34408e99",
+  "prompts": {},
+  "sessions": {
+    "s_aeddae003524c3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "47642c73-f1f3-43be-a1ce-53bea26fe6aa",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Andre Lorbach <1675286+alorbach@users.noreply.github.com>"
+    }
+  }
+}
