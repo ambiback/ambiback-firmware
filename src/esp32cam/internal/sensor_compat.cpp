@@ -30,8 +30,8 @@ SensorLock::~SensorLock() { xSemaphoreGiveRecursive(sensorMutex()); }
 // M5Stack Unit CamS3-5MP ("PY260"): a camera module with its own image processor, driver MEGA_CCM.
 // It has no sensor registers. Exposure value, gain ceiling, AWB gain, AE level, BPC/WPC, denoise,
 // lens correction, DCW and gamma do not exist (the driver logs "Unsupported" and fails), its exposure
-// setter is broken upstream, and brightness, contrast, saturation, white balance and quality use
-// their own codes. Missing functions report success without touching the module.
+// setter is broken upstream (writes the high byte to both registers), and brightness, contrast,
+// saturation, white balance and quality use their own codes. Missing functions report success without touching the module.
 static bool isMegaCcm(const sensor_t* s) { return s && s->id.PID == MEGA_CCM_PID; }
 
 #define CAM_SENSOR_CALL_NO_MEGACCM(f, ...) do { \
@@ -136,12 +136,12 @@ bool CameraClass::changeWbMode(int mode) {
 bool CameraClass::changeAeLevels(int level) { CAM_SENSOR_CALL_NO_MEGACCM(set_ae_level, level); }
 bool CameraClass::changeAwbGainControl(int enable) { CAM_SENSOR_CALL_NO_MEGACCM(set_awb_gain, enable); }
 
-// MEGA_CCM: manual analog gain 0..6, only used while the automatic gain is off
+// MEGA_CCM: the module always runs its automatic mode (see changeGaincontrol), the gain is not used
 bool CameraClass::changAgcGain(int gain) {
   SensorLock lock;
   sensor_t* s = esp_camera_sensor_get();
+  if (isMegaCcm(s)) return true;
   if (!s || !s->set_agc_gain) return false;
-  if (isMegaCcm(s)) gain = std::max(0, std::min(6, gain));
   return s->set_agc_gain(s, gain) == 0;
 }
 
@@ -153,11 +153,13 @@ bool CameraClass::changGainceilingSensor(int gainceiling) {
   return s->set_gainceiling(s, static_cast<gainceiling_t>(gainceiling)) == 0;
 }
 
-// MEGA_CCM has no set_gain_ctrl: automatic gain is switched with set_aec2 (0 = auto, 1 = manual)
+// MEGA_CCM has no set_gain_ctrl: set_aec2 switches the module (0 = auto, 1 = manual). Manual turns the
+// auto exposure off too and the picture gets black at every gain (tested on hardware), so it always
+// stays automatic, whatever the exposure preset asks for.
 bool CameraClass::changeGaincontrol(int enable) {
   SensorLock lock;
   sensor_t* s = esp_camera_sensor_get();
-  if (isMegaCcm(s)) return s->set_aec2 && s->set_aec2(s, enable ? 0 : 1) == 0;
+  if (isMegaCcm(s)) return s->set_aec2 && s->set_aec2(s, 0) == 0;
   if (!s || !s->set_gain_ctrl) return false;
   return s->set_gain_ctrl(s, enable) == 0;
 }
