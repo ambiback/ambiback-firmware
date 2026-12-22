@@ -1152,6 +1152,7 @@ bool HueHelper::HueStartDtls() {
   // ---
 
   // --- Set Group ACTION
+  // No effect here: lamps with "colorloop" run through the colors on their own and ignore the stream
   // Get Groups URL
   snprintf_P(szHueQueryUrl, MAX_HUE_URLSIZE, PSTR("http://%s/api/%s/groups/%d/action"),
                               GetBridgeIP(), 
@@ -1161,8 +1162,9 @@ bool HueHelper::HueStartDtls() {
   stPostLen = snprintf_P(szHuePutData, MAX_HUE_PUTSIZE, 
     PSTR( "{\n"
           "\"on\": true,"
+          "\"bri\": 254,"
           "\"hue\": 2000,"
-          "\"effect\": \"colorloop\""
+          "\"effect\": \"none\""
           "}\n")); 
                               
   { // Use Block due duplicated local vars                
