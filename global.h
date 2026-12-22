@@ -230,12 +230,12 @@ static const int FRAMESIZE_HEIGHT[12] = { 120, 160, 144, 176, 240, 296, 480, 600
 #   define CAM_ADPT_GAIN_MAX_LOW 2
 #   define CAM_ADPT_GAIN_MAX_HIGH 9
 # elif CAM_SENSOR == CAM_SENSOR_MEGACCM
-// The module runs its own auto exposure. Exposure value and gain ceiling cannot be set,
-// manual gain is 0..6 (see esp32cam sensor_compat.cpp). Values are start values for hardware tests.
+// The module always runs its own auto exposure and gain (see esp32cam sensor_compat.cpp), so the
+// presets start with "auto". The adaptive control of the firmware has nothing to control here.
 #   define CAM_ADPT_BRIGHTNESS 0
 #   define CAM_ADPT_AEC_MIN 128
 #   define CAM_ADPT_AEC_MAX 336
-#   define CAM_ADPT_DEFAULT_MODE  CAM_exp_adaptive
+#   define CAM_ADPT_DEFAULT_MODE  CAM_exp_autocontrol
 #   define WHITEACTTHRESHOLD_LOW_DEFAULT 160
 #   define WHITEACTTHRESHOLD_HIGH_DEFAULT 224
 #   define WHITEACTTHRESHOLD_DEFAULT 184

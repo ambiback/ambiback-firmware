@@ -622,6 +622,9 @@ void CamProcessor::camCalcColorsFinishFrameVariables() {
 /* Adaptive exposure and gain: writes to the sensor take some milliseconds,
    TaskCam calls this after the LED data has been handed over. */
 void CamProcessor::camApplyExposure() {
+# if CAM_SENSOR == CAM_SENSOR_MEGACCM
+  return; /* the module controls exposure and gain itself, nothing can be written */
+# endif
   if (global::GetCamAdaptiveExposurecontrol() == 1) {
     int iSectors = 0;
     for (int i = m_bSectorStart; i < m_bSectors; i += m_bSectorSteps)

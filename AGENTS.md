@@ -31,7 +31,7 @@ This is a **multibuild project** that produces different firmware binaries based
 - `ESP32_M5ST_ATOMMATRIX` – M5Stack Atom Matrix
 - `ESP32_AMBIBACK_LEDV1` – AmbiBack LED module
 - `ESP32_M5ST_CAM_TIMER_X` – M5Stack CAM Timer X (OV3660)
-- `ESP32_M5ST_CAMS3_5MP` – M5Stack Unit CamS3-5MP (ESP32-S3, camera module with its own image processor, driver MEGA_CCM). Only ESP32-S3 target. Its LED pin G20 is the USB D+ line: USB stays on for 10 s after a restart (longer while serial data arrives), then the LED strip takes the pin (`LEDCTRL_PIN_SHARES_USB`, `LEDHelper::AttachSharedUsbLedPort`). Sensor differences live in `src/esp32cam/internal/sensor_compat.cpp` (`isMegaCcm`).
+- `ESP32_M5ST_CAMS3_5MP` – M5Stack Unit CamS3-5MP (ESP32-S3, camera module with its own image processor, driver MEGA_CCM). Only ESP32-S3 target. Its LED pin G20 is the USB D+ line: USB stays on for 10 s after a restart (longer while serial data arrives), then the LED strip takes the pin (`LEDCTRL_PIN_SHARES_USB`, `LEDHelper::AttachSharedUsbLedPort`). It always runs its own auto exposure and gain: manual mode gives a black picture, so exposure presets have no effect. Sensor differences live in `src/esp32cam/internal/sensor_compat.cpp` (`isMegaCcm`).
 
 **Important for code optimization:** All code paths guarded by `ESP32_DEVICE_TYPE` or related feature flags are valid and in use for at least one build target. Do **not** remove or simplify these paths during optimization, dead-code elimination, or refactoring. Code that appears unused for the currently selected device may be required for other device types.
 

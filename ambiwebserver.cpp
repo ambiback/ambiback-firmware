@@ -20,6 +20,7 @@ TaskHandle_t handleTaskUpdate;
 #   include "camprocessor.h"
 #   include "src/esp32cam/esp32cam.h"
 #   include <esp_camera.h>
+#   include <esp_timer.h>
 #   include "sensor.h"
 #   include "camdetect.h"
 #   include <memory>
@@ -31,6 +32,8 @@ void TaskStreamCode(void * pvParameters);
 /* Rate limit cam.jpg to avoid stack overflow from rapid resolution switching (OV3660) */
 static unsigned long s_lastCamJpgServedMs = 0;
 # define CAM_JPG_COOLDOWN_MS 1000
+# define CAM_SNAP_MAX_AGE_MS 300      // older frames are not shown outside of CAM mode
+# define CAM_SNAP_MAX_OLD_FRAMES 6    // more than the driver has buffers (2-5)
 
 static const int BMP_HEADER_LEN = 54;
 
@@ -873,6 +876,11 @@ void handleCamMjpeg(AsyncWebServerRequest *request) {
   request->send(response);
 }
 
+/* Age of a frame, the driver stamps it with esp_timer_get_time */
+static int64_t frameAgeMs(const camera_fb_t* fb) {
+  return (esp_timer_get_time() - ((int64_t)fb->timestamp.tv_sec * 1000000 + fb->timestamp.tv_usec)) / 1000;
+}
+
 /* Captures images for web requests, see snapRequest */
 void TaskStreamCode(void * pvParameters) {
   _DBGPRINTF(PSTR("TaskStreamCode: ENTER\n"));
@@ -896,6 +904,13 @@ void TaskStreamCode(void * pvParameters) {
         if (bResize) {
           /* The first frames can still have the old size */
           for (int i = 0; fb != NULL && fb->width != FRAMESIZE_WIDTH[4] && i < 4; i++) {
+            esp_camera_fb_return(fb);
+            fb = esp_camera_fb_get();
+          }
+        } else if (global::m_pLedHelper->GetLedMode() != LED_MODE_CAM) {
+          /* Nobody else takes frames: the driver buffers hold pictures from the last request,
+             which can be minutes old. In CAM mode TaskCam keeps them fresh. */
+          for (int i = 0; fb != NULL && i < CAM_SNAP_MAX_OLD_FRAMES && frameAgeMs(fb) > CAM_SNAP_MAX_AGE_MS; i++) {
             esp_camera_fb_return(fb);
             fb = esp_camera_fb_get();
           }
