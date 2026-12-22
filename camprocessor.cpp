@@ -4,6 +4,7 @@
 #if defined(ENABLE_CAM)
 
 #include "camprocessor.h"
+#include "jpegsize.h"
 #include "global.h"
 #include "FastLED.h"
 #include "eepromhelper.h"
@@ -969,6 +970,11 @@ void CamTask_Delete(void) {
   }
 }
 
+# if CAM_SENSOR == CAM_SENSOR_MEGACCM
+#define CAM_RESEND_SIZE_FRAMES 15   /* about 2 s at 8 frames per second */
+#define CAM_RESEND_SIZE_MAX 7       /* odd: ends with the wanted size */
+# endif
+
 static void TaskCamCode(void* pvParameters) {
   _DBGPRINTF(PSTR("TaskCamCode: ENTER\n"));
 
@@ -979,6 +985,10 @@ static void TaskCamCode(void* pvParameters) {
   bool bFrameFailed = false;
   bool bCompareFrame = false;
   byte bReinitCount = 0;      /* camera restarts in a row without a good frame */
+# if CAM_SENSOR == CAM_SENSOR_MEGACCM
+  byte bWrongSizeFrames = 0;  /* frames in a row with another size than set */
+  byte bResendCount = 0;      /* how often the size was sent again */
+# endif
 
   LEDHelper* pLedHelper = global::m_pLedHelper;
 
@@ -1082,6 +1092,24 @@ static void TaskCamCode(void* pvParameters) {
       int iOldFinalHeight = iFinalHeight;
       iFinalWidth = frame->getWidth();
       iFinalHeight = frame->getHeight();
+      /* The sensor can deliver another size than the driver reports */
+      jpegSize(uiData, tzDataLen, &iFinalWidth, &iFinalHeight);
+
+# if CAM_SENSOR == CAM_SENSOR_MEGACCM
+      /* The module ignores the size set right after its start and keeps sending 640x480, which
+         halves the frame rate. Send it again; every second try is another size, so that the
+         next one is a real change. The colors are right either way. */
+      if (iFinalWidth == frame->getWidth() && iFinalHeight == frame->getHeight()) {
+        bWrongSizeFrames = 0;
+        bResendCount = 0;
+      } else if (bResendCount < CAM_RESEND_SIZE_MAX && ++bWrongSizeFrames >= CAM_RESEND_SIZE_FRAMES) {
+        bWrongSizeFrames = 0;
+        bResendCount++;
+        const bool bSent = esp32cam::Camera.resendResolution((bResendCount & 1) == 0);
+        _DBGPRINTF(PSTR("TaskCamCode: Picture is %dx%d instead of %dx%d, size sent again (try %d, %s)\n"),
+                   iFinalWidth, iFinalHeight, frame->getWidth(), frame->getHeight(), bResendCount, (bSent ? "ok" : "failed"));
+      }
+# endif
 
       global::m_pCamProcessor->SetRealFrameWidth(iFinalWidth);
       global::m_pCamProcessor->SetRealFrameHeight(iFinalHeight);
@@ -1094,7 +1122,7 @@ static void TaskCamCode(void* pvParameters) {
         _taskDelay(1000);
         continue;
       }
-      global::m_pCamProcessor->camSetJpegProperties(frame->getWidth(), &iJpgScale, &iPixMulti, &iFinalWidth, &iFinalHeight);
+      global::m_pCamProcessor->camSetJpegProperties(iFinalWidth, &iJpgScale, &iPixMulti, &iFinalWidth, &iFinalHeight);
 
       global::m_pCamProcessor->SetFrameWidth(iFinalWidth);
       global::m_pCamProcessor->SetFrameHeight(iFinalHeight);

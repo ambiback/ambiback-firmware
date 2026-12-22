@@ -11,7 +11,7 @@
 - **RELAY Mode**: Forwards LED data to other AmbiBack devices
 - **DEMO Mode**: Test/demo functionality
 
-**Current Version**: 0.5.244
+**Current Version**: 0.5.245
 
 ### Multibuild Project
 
@@ -305,6 +305,7 @@ Presets 12–14 are inspired by flickering light stimulation (FLS) and brain-wav
 - **Geometry:** only TaskCam rebuilds it (`camCalcCamPointAreas`). Setters just store values and set `setCameraPointsUpdated(true)`. Other tasks read it between `camGeoLock()` / `camGeoUnlock()`.
 - **Sensor registers:** every function of `esp32cam::CameraClass` that talks to the sensor holds a `SensorLock`.
 - **Buffers** used by the LED task or TaskCam (smoothing, black detection) have a fixed size and are never freed.
+- **Picture size:** take it from the JPEG (`jpegSize` in `jpegsize.h`), never only from `getWidth()` / `fb->width`. That is the size the driver asked for; the Unit CamS3-5MP delivers 640x480 while 320x240 is set.
 - JPEG decoding uses the ROM TJpgDec (`CamProcessor::camDecodeJpeg`), it works on all Arduino core versions.
 
 ### Web handlers (async_tcp)

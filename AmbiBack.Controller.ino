@@ -184,6 +184,20 @@ void setup() {
   // Boot banner, always printed: browser tools read version, build and device from it
   Serial.printf("\n[AmbiBack] version=%s build=%s device=%s\n", AMBIBACK_VERSION, AMBIBACK_BUILD_ID, AMBIBACK_DEVICE_DEFINE);
 
+  // Register before the WiFi starts: the Arduino core does not lock its handler list. Adding an entry
+  // moves the list, and the event task that was just reading it jumped to a random address.
+# if defined(ARDUINO_ESP32_RELEASE_2_0_0) || (defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR == 2)
+  WiFi.onEvent([](arduino_event_t *event) {
+    handleWiFiEvents(event->event_id, event->event_info);
+  }); // Handle WIFI events (ESP32 2.0.x - uses WiFiEventSysCb)
+# elif defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3
+  WiFi.onEvent([](arduino_event_id_t event, arduino_event_info_t info) {
+    handleWiFiEvents(event, info);
+  }); // Handle WIFI events (ESP32 3.x)
+# else
+  WiFi.onEvent(handleWiFiEvents); // Handle WIFI events (ESP32 1.x)
+# endif
+
   // at the very first step, we init the WIFI Mode!
   global::HandleWifiMode();
 
@@ -207,17 +221,6 @@ void setup() {
   _DBGPRINTF(PSTR(PSTR_SETUP "EEPROM Length: %d\n"), pEepromHelper->GetEepromSize());
 
     // Handle WIFI Stuff
-# if defined(ARDUINO_ESP32_RELEASE_2_0_0) || (defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR == 2)
-  WiFi.onEvent([](arduino_event_t *event) {
-    handleWiFiEvents(event->event_id, event->event_info);
-  }); // Handle WIFI events (ESP32 2.0.x - uses WiFiEventSysCb)
-# elif defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3
-  WiFi.onEvent([](arduino_event_id_t event, arduino_event_info_t info) {
-    handleWiFiEvents(event, info);
-  }); // Handle WIFI events (ESP32 3.x)
-# else
-  WiFi.onEvent(handleWiFiEvents); // Handle WIFI events (ESP32 1.x)
-# endif
   WiFi.setHostname(NETWORK_NAME); // Set hostname
   wpsInitConfig();                // Init WPS Config object
 
