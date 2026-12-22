@@ -1,0 +1,36 @@
+camdetect.cpp
+  s_aeddae003524c3::t_72e1030c04d073 10
+  s_aeddae003524c3::t_c0c18e302882ff 121-123,197
+tests/jpegsize_test.cpp
+  s_aeddae003524c3::t_c0c18e302882ff 1-43
+src/esp32cam/esp32cam.h
+  s_aeddae003524c3::t_46359903eef217 50-54
+  s_aeddae003524c3::t_f25a12b8c3dce3 49
+ambiwebserver.cpp
+  s_aeddae003524c3::t_72e1030c04d073 6,926
+camprocessor.cpp
+  s_aeddae003524c3::t_46359903eef217 973-977,988-991,1097-1112
+  s_aeddae003524c3::t_c0c18e302882ff 7,1095-1096,1125
+src/esp32cam/esp32cam.cpp
+  s_aeddae003524c3::t_46359903eef217 61-76
+jpegsize.h
+  s_aeddae003524c3::t_c0c18e302882ff 1-37
+AGENTS.md
+  s_aeddae003524c3::t_72e1030c04d073 308
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a67396987c3a11148db5c919ee828351e25d48e8",
+  "prompts": {},
+  "sessions": {
+    "s_aeddae003524c3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "47642c73-f1f3-43be-a1ce-53bea26fe6aa",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Andre Lorbach <1675286+alorbach@users.noreply.github.com>"
+    }
+  }
+}
