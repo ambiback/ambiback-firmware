@@ -508,6 +508,7 @@ Binary protocol with header and chunked data for reliable transmission.
 ### Philips Hue
 - Requires Hue bridge IP and username
 - Supports DTLS for secure communication
+- Streams with HueStream version 2: `TaskHueStart2` finds the area and its channels through CLIP v2 (HTTPS, `huearea.h` reads the answer byte by byte) and starts it; groups, lights and the stream check still use API version 1. Version 1 packets (`huestream.h`) are only for bridge software before 1948086000 and after three failed starts. Lamps that keep running through the color loop get no stream data. Host test: `tests/hue_area_test.cpp`
 - Maps LED zones to Hue lights
 - Configurable via web interface
 

@@ -21,6 +21,7 @@ typedef enum {
 # if defined(ESP32)
 # include <HTTPClient.h>
 # include <WiFiClient.h>
+# include <WiFiClientSecure.h>
 # include "huedtls.h"
 # include "huestream.h"
 
@@ -66,6 +67,11 @@ static unsigned long m_tHuePrepareNext = 0;  // millis() of the next activation 
 static bool m_bHueFirstPacketPending = false;
 static unsigned long m_tHueStreamCheck = 0;  // millis() of the next check whether the bridge still streams
 static bool m_bHueBridgeLogged = false;
+static HueArea m_hueArea;                // Our area in API version 2
+static bool m_bHueStream2 = false;       // Stream packets of version 2, else version 1
+static uint8_t m_bHueStreamSequence = 0;
+static int m_nHueStart2Fails = 0;        // Failed starts through API version 2 in a row
+static unsigned long m_nHueBridgeSoftware = 0;  // Software version of the bridge, 0 if unknown
 // --- 
 
 // Hue Processing Timer helpers
@@ -458,8 +464,8 @@ size_t HueHelper::SendToSecureClient(const uint8_t* pbBuf, size_t stBufLen) {
   if (iRet > 0) {
     if (m_bHueFirstPacketPending) {
       m_bHueFirstPacketPending = false;
-      global::errprintf_P(PSTR("HueHelper: DTLS: first packet sent, %u bytes, %d light(s)\n"),
-        (unsigned int) stBufLen, (int) ((stBufLen - HUE_STREAM_HEADER_LENGTH) / HUE_STREAM_LIGHT_LENGTH));
+      global::errprintf_P(PSTR("HueHelper: DTLS: first packet sent, %u bytes, HueStream version %d\n"),
+        (unsigned int) stBufLen, (m_bHueStream2 ? 2 : 1));
     }
     return (size_t) iRet;
   }
@@ -949,9 +955,116 @@ void HueHelper::HueLogBridgeInfo() {
       pszValues[i] = json_value->valuestring;
   }
   global::errprintf_P(PSTR("HueHelper: Bridge model %s, software %s, API %s\n"), pszValues[0], pszValues[1], pszValues[2]);
+  m_nHueBridgeSoftware = strtoul(pszValues[1], NULL, 10);
   if (json != NULL)
     cJSON_Delete(json);
 }
+
+// --- API version 2 of the bridge (HTTPS)
+// Hands an answer to a JSON reader instead of storing it
+class HueReaderStream : public Stream {
+public:
+  explicit HueReaderStream(HueJsonReader* pReader) : m_pReader(pReader) {}
+  size_t write(uint8_t c) override { m_pReader->Feed((char) c); return 1; }
+  size_t write(const uint8_t* pbBuf, size_t stLen) override {
+    for (size_t i = 0; i < stLen; i++) m_pReader->Feed((char) pbBuf[i]);
+    return stLen;
+  }
+  int available() override { return 0; }
+  int read() override { return -1; }
+  int peek() override { return -1; }
+  void flush() override {}
+private:
+  HueJsonReader* m_pReader;
+};
+
+// One request, returns the HTTP code or an error below 0
+static int hueRequest2(const char* pszResource, const char* pszPutData, HueJsonReader* pReader) {
+  char szUrl[MAX_HUE_URLSIZE + 64];
+  snprintf_P(szUrl, sizeof(szUrl), PSTR("https://%s/clip/v2/resource/%s"), pHueHelper->GetBridgeIP(), pszResource);
+  // The certificate of the bridge is not checked: the old API, used next to this one, is not encrypted at all
+  WiFiClientSecure client;
+  client.setInsecure();
+  HTTPClient http;
+  http.setConnectTimeout(3000);
+  http.setTimeout(5000);
+  if (!http.begin(client, szUrl))
+    return -1;
+  http.addHeader("hue-application-key", pHueHelper->GetBridgeUser());
+  int iCode;
+  if (pszPutData != NULL) {
+    http.addHeader("Content-Type", "application/json");
+    iCode = http.PUT((uint8_t*) pszPutData, strlen(pszPutData));
+  } else {
+    iCode = http.GET();
+  }
+  if (iCode == HTTP_CODE_OK && pReader != NULL) {
+    HueReaderStream stream(pReader);
+    int iRead = http.writeToStream(&stream);
+    if (iRead < 0)
+      iCode = iRead;
+  }
+  http.end();
+  return iCode;
+}
+
+struct HueStart2 {
+  int iGroupID;
+  const char* pszStep;
+  int iCode;
+  SemaphoreHandle_t hDone;
+};
+
+// Finds our area and starts it. A task of its own: a TLS handshake needs more stack than TaskHueLoop has left
+static void TaskHueStart2(void* pvParameters) {
+  HueStart2* pStart = (HueStart2*) pvParameters;
+  {
+    HueAreaReader area(pStart->iGroupID, &m_hueArea);
+    pStart->pszStep = "areas";
+    pStart->iCode = hueRequest2("entertainment_configuration", NULL, &area);
+  }
+  if (pStart->iCode == HTTP_CODE_OK && m_hueArea.bFound) {
+    HueServiceReader service(&m_hueArea);
+    pStart->pszStep = "lights";
+    pStart->iCode = hueRequest2("entertainment", NULL, &service);
+  }
+  if (pStart->iCode == HTTP_CODE_OK && hueAreaMapped(&m_hueArea) > 0) {
+    char szResource[32 + HUE_UUID_LENGTH];
+    snprintf_P(szResource, sizeof(szResource), PSTR("entertainment_configuration/%s"), m_hueArea.szID);
+    pStart->pszStep = "start";
+    pStart->iCode = hueRequest2(szResource, "{\"action\":\"start\"}", NULL);
+  }
+  xSemaphoreGive(pStart->hDone);
+  vTaskDelete(NULL);
+}
+
+// Starts the stream of our area through API version 2. Sets m_hueArea.
+static bool hueStartArea2() {
+  HueStart2 start = { m_iHueEntertainmentGroupID, "task", 0, xSemaphoreCreateBinary() };
+  unsigned long nBegin = millis();
+  memset(&m_hueArea, 0, sizeof(m_hueArea));
+  if (start.hDone != NULL) {
+    if (xTaskCreatePinnedToCore(&TaskHueStart2, "TaskHueStart2", HUE_START2_STACK, &start, DEFAULT_TASK_PRIORITY + 1, NULL, SYSTEM_RUNNING_CORE) == pdPASS)
+      xSemaphoreTake(start.hDone, portMAX_DELAY);
+    vSemaphoreDelete(start.hDone);
+  }
+  int iMapped = hueAreaMapped(&m_hueArea);
+  bool bStarted = (start.iCode == HTTP_CODE_OK && iMapped > 0);
+  global::errprintf_P(PSTR("HueHelper: API version 2: group %d %s, %d of %d channel(s) with a light, last step '%s' code %d, %lu ms\n"),
+    m_iHueEntertainmentGroupID, (bStarted ? "started" : "NOT started"), iMapped, m_hueArea.iChannels, start.pszStep, start.iCode, millis() - nBegin);
+  return bStarted;
+}
+
+// Packets in the version the stream was started with
+static size_t huePacketBegin(uint8_t* pbBuf) {
+  return (m_bHueStream2 ? hueStream2Begin(pbBuf, m_bHueStreamSequence++, &m_hueArea) : hueStreamBegin(pbBuf));
+}
+static size_t huePacketAddLight(uint8_t* pbBuf, size_t stLen, int iLightID, uint8_t bRed, uint8_t bGreen, uint8_t bBlue) {
+  return (m_bHueStream2 ?
+    hueStream2AddLight(pbBuf, stLen, &m_hueArea, iLightID, bRed, bGreen, bBlue) :
+    hueStreamAddLight(pbBuf, stLen, iLightID, bRed, bGreen, bBlue));
+}
+// ---
 
 bool HueHelper::HueStartDtls() {
   char szHueQueryUrl[MAX_HUE_URLSIZE]; 
@@ -1152,6 +1265,7 @@ bool HueHelper::HueStartDtls() {
   // ---
 
   // --- Set Group ACTION
+  // The color loop is a signal: lamps that keep running through the colors get no stream data
   // Get Groups URL
   snprintf_P(szHueQueryUrl, MAX_HUE_URLSIZE, PSTR("http://%s/api/%s/groups/%d/action"),
                               GetBridgeIP(), 
@@ -1192,7 +1306,24 @@ bool HueHelper::HueStartDtls() {
   }
   // --- 
   
-  // --- Set enable streaming FLAG 
+  // --- Start through API version 2, unless the bridge has older software. After repeated failures
+  // the old way is tried in between (e.g. too little memory for HTTPS)
+  m_bHueStream2 = false;
+  if (m_nHueBridgeSoftware == 0 || m_nHueBridgeSoftware >= HUE_BRIDGE_API2_SOFTWARE) {
+    if (hueStartArea2()) {
+      m_bHueStream2 = true;
+      m_nHueStart2Fails = 0;
+    } else if (++m_nHueStart2Fails < HUE_START2_TRIES) {
+      m_pszHueLastError = "Hue bridge did not start the entertainment area (API version 2).";
+      return false;
+    } else {
+      m_nHueStart2Fails = 0;
+      global::errprintf_P(PSTR("HueHelper: API version 2 failed %d times in a row, using version 1\n"), HUE_START2_TRIES);
+    }
+  }
+  // ---
+
+  // --- Set enable streaming FLAG (API version 1)
   // Create URL
   snprintf_P(szHueQueryUrl, MAX_HUE_URLSIZE, PSTR("http://%s/api/%s/groups/%d"),
                               GetBridgeIP(), 
@@ -1201,7 +1332,7 @@ bool HueHelper::HueStartDtls() {
   // Create PUT Data
   size_t stPutLen = snprintf_P(szHuePutData, MAX_HUE_PUTSIZE, PSTR( "{\"stream\":{\"active\":true}}" )); 
 
-  {
+  if (!m_bHueStream2) {
     String payload = this->HueWebCommand(&szHueQueryUrl[0], &szHuePutData[0], stPutLen, HTTP_PUT); 
     cJSON *json = (payload.length() > 0 ? cJSON_Parse(payload.c_str()) : NULL);
     const char* pszErrDesc = "no valid answer";
@@ -1247,15 +1378,14 @@ void HueHelper::HueStopDtls() {
   
   if (pHueHelper->GetHueDtlsPrepared() && pHueHelper->GetHueDtlsConnected()) {
     // Helper variables for DTLS Packet
-    byte bufPacket[HUE_STREAM_MAX_LENGTH]; 
-    size_t bufLen = HUE_STREAM_HEADER_LENGTH;
-    bufLen = hueStreamBegin(bufPacket);
+    byte bufPacket[HUE_STREAM2_MAX_LENGTH]; 
+    size_t bufLen = huePacketBegin(bufPacket);
   
     // Append Lights to DTLS Packet
     for(int i=0; i < m_hue_devices_count; i++) {
       // int iCurrentLightState = GetLightState(m_hue_devices[i]);
       if ( m_hue_device_state[i] /*iCurrentLightState */ == 1 ) {
-        bufLen = hueStreamAddLight(bufPacket, bufLen, m_hue_device_ids[i], 0, 0, 0);
+        bufLen = huePacketAddLight(bufPacket, bufLen, m_hue_device_ids[i], 0, 0, 0);
       }
       // Set lightState to OFF!
       m_hue_device_state[i] = 0; 
@@ -1572,7 +1702,7 @@ void TaskHueLoop(void * pvParameters) {
         m_nHuePrepareFails = 0;  // fresh start of the loop: first attempt at once
 
         // Helper variables for DTLS Packet
-        byte bufPacket[HUE_STREAM_MAX_LENGTH]; 
+        byte bufPacket[HUE_STREAM2_MAX_LENGTH]; 
         size_t bufLen = HUE_STREAM_HEADER_LENGTH;
 
         // Enter processing loop
@@ -1673,7 +1803,7 @@ void TaskHueLoop(void * pvParameters) {
               }
 
               if (pHueHelper->GetHueUseDtls()) {
-                bufLen = hueStreamBegin(bufPacket);
+                bufLen = huePacketBegin(bufPacket);
 
                 // A bridge that closed the session silently (restart, other app) is only noticed this way
                 if ((long)(millis() - m_tHueStreamCheck) >= 0) {
@@ -1703,7 +1833,7 @@ void TaskHueLoop(void * pvParameters) {
                   if ( m_hue_device_var_enabled[i] == 1 ) {
                     // Calc Final RGB Color
                     RgbColor finalRgbColor = pHueHelper->HueLightCalcColor(i);
-                    bufLen = hueStreamAddLight(bufPacket, bufLen, m_hue_device_ids[i],
+                    bufLen = huePacketAddLight(bufPacket, bufLen, m_hue_device_ids[i],
                       finalRgbColor.r, finalRgbColor.g, finalRgbColor.b);
 
                     iLightsUpdated++;
