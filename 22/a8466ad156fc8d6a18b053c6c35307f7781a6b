@@ -1,0 +1,22 @@
+huehelper.cpp
+  s_aeddae003524c3::t_87cbf91bba5126 1165
+AmbiBack.Controller.ino
+  s_aeddae003524c3::t_b86c984c05959e 189-200
+  s_aeddae003524c3::t_bebbec891fafe7 187-188
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "22a8466ad156fc8d6a18b053c6c35307f7781a6b",
+  "prompts": {},
+  "sessions": {
+    "s_aeddae003524c3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "47642c73-f1f3-43be-a1ce-53bea26fe6aa",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Andre Lorbach <1675286+alorbach@users.noreply.github.com>"
+    }
+  }
+}
