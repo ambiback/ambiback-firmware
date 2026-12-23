@@ -6,7 +6,6 @@
 #include <errno.h>
 #include <HTTPClient.h>
 #include <WiFiClientSecure.h>
-#include <mbedtls/platform.h>
 #include <lwip/sockets.h>
 
 /* Buffers of the task */
@@ -468,19 +467,7 @@ private:
   size_t m_stTotal;
 };
 
-/* Memory of the TLS library: large blocks of the task below in PSRAM. The library is shared with
-   the Hue stream, which keeps the internal memory: it encrypts 25 packets per second. */
-static volatile TaskHandle_t s_hCloudPsramTask = NULL;
-
-static void* goveeCloudCalloc(size_t n, size_t st) {
-  if (s_hCloudPsramTask != NULL && xTaskGetCurrentTaskHandle() == s_hCloudPsramTask &&
-      st != 0 && n >= (GOVEE_CLOUD_PSRAM_BLOCK + st - 1) / st) {
-    void* p = heap_caps_calloc(n, st, MALLOC_CAP_8BIT | MALLOC_CAP_SPIRAM);
-    if (p != NULL) return p;
-  }
-  return heap_caps_calloc(n, st, MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL);   /* CONFIG_MBEDTLS_INTERNAL_MEM_ALLOC */
-}
-
+/* With PSRAM the TLS library allocates there (tlsCalloc in global.cpp) */
 static bool goveeCloudHasPsram() {
   return psramFound() && heap_caps_get_free_size(MALLOC_CAP_8BIT | MALLOC_CAP_SPIRAM) >= GOVEE_CLOUD_PSRAM;
 }
@@ -523,15 +510,9 @@ void GoveeHelper::CloudTask() {
   const uint32_t uGeneration = m_uCloudGeneration;
   this->Unlock();
   GoveeCloudList* pList = (GoveeCloudList*)calloc(1, sizeof(GoveeCloudList));
-  if (goveeCloudHasPsram()) {
-    s_hCloudPsramTask = xTaskGetCurrentTaskHandle();
-    /* Stays set: for all other tasks it does what the default does, and free() is the same */
-    mbedtls_platform_set_calloc_free(&goveeCloudCalloc, &heap_caps_free);
-  }
   int iCode = 0;
   const uint32_t uStart = millis();
   const char* pszError = (pList == NULL ? "memory" : goveeCloudFetch(szKey, pList, &iCode));
-  s_hCloudPsramTask = NULL;
   memset(szKey, 0, sizeof(szKey));
   _DBGPRINTF(PSTR("GoveeHelper: CloudTask: code %d, error '%s', %d light(s), %lu ms, stack free %u\n"), iCode, pszError,
     (pList != NULL ? pList->count : 0), (unsigned long)(millis() - uStart), (unsigned int)uxTaskGetStackHighWaterMark(NULL));
