@@ -25,10 +25,14 @@
 #define GOVEE_CLOUD_STACK 10240      /* a TLS handshake needs much more than TaskGovee has */
 #define GOVEE_CLOUD_CACHE_MS 60000   /* a search asks Govee at most once in this time */
 #define GOVEE_CLOUD_BODY_MAX 262144
-/* TLS takes about 45 KB of the internal memory in blocks of 17 KB, plus the stack. WiFi and the
-   camera must not run out of it meanwhile. */
+/* TLS takes about 45 KB in blocks of 17 KB, plus the stack. WiFi and the camera must not run out of
+   internal memory meanwhile. With PSRAM the large blocks go there. */
 #define GOVEE_CLOUD_MIN_FREE 75000
 #define GOVEE_CLOUD_MIN_BLOCK 20000
+#define GOVEE_CLOUD_MIN_FREE_PSRAM 45000   /* internal memory on devices with PSRAM */
+#define GOVEE_CLOUD_MIN_BLOCK_PSRAM 12000
+#define GOVEE_CLOUD_PSRAM 100000           /* free PSRAM needed for that */
+#define GOVEE_CLOUD_PSRAM_BLOCK 1024       /* blocks from this size on */
 
 enum GoveeCloudState { GOVEE_CLOUD_IDLE, GOVEE_CLOUD_RUNNING, GOVEE_CLOUD_DONE, GOVEE_CLOUD_FAILED };
 enum GoveeSearchState { GOVEE_SEARCH_IDLE, GOVEE_SEARCH_RUNNING, GOVEE_SEARCH_DONE };

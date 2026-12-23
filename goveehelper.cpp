@@ -6,6 +6,10 @@
 #include <errno.h>
 #include <HTTPClient.h>
 #include <WiFiClientSecure.h>
+extern "C" {
+#include <esp_mem.h>   /* has no extern "C" of its own */
+}
+#include <mbedtls/platform.h>
 #include <lwip/sockets.h>
 
 /* Buffers of the task */
@@ -467,6 +471,23 @@ private:
   size_t m_stTotal;
 };
 
+/* Memory of the TLS library: large blocks of the task below in PSRAM. The library is shared with
+   the Hue stream, which keeps the internal memory: it encrypts 25 packets per second. */
+static volatile TaskHandle_t s_hCloudPsramTask = NULL;
+
+static void* goveeCloudCalloc(size_t n, size_t st) {
+  if (s_hCloudPsramTask != NULL && xTaskGetCurrentTaskHandle() == s_hCloudPsramTask &&
+      st != 0 && n >= (GOVEE_CLOUD_PSRAM_BLOCK + st - 1) / st) {
+    void* p = heap_caps_calloc(n, st, MALLOC_CAP_8BIT | MALLOC_CAP_SPIRAM);
+    if (p != NULL) return p;
+  }
+  return esp_mbedtls_mem_calloc(n, st);
+}
+
+static bool goveeCloudHasPsram() {
+  return psramFound() && heap_caps_get_free_size(MALLOC_CAP_8BIT | MALLOC_CAP_SPIRAM) >= GOVEE_CLOUD_PSRAM;
+}
+
 /* The list of devices of the account. Returns "" or the error. */
 static const char* goveeCloudFetch(const char* pszKey, GoveeCloudList* pList, int* piCode) {
   WiFiClientSecure client;
@@ -505,9 +526,15 @@ void GoveeHelper::CloudTask() {
   const uint32_t uGeneration = m_uCloudGeneration;
   this->Unlock();
   GoveeCloudList* pList = (GoveeCloudList*)calloc(1, sizeof(GoveeCloudList));
+  if (goveeCloudHasPsram()) {
+    s_hCloudPsramTask = xTaskGetCurrentTaskHandle();
+    /* Stays set: for all other tasks it does what the default does, and free() is the same */
+    mbedtls_platform_set_calloc_free(&goveeCloudCalloc, &esp_mbedtls_mem_free);
+  }
   int iCode = 0;
   const uint32_t uStart = millis();
   const char* pszError = (pList == NULL ? "memory" : goveeCloudFetch(szKey, pList, &iCode));
+  s_hCloudPsramTask = NULL;
   memset(szKey, 0, sizeof(szKey));
   _DBGPRINTF(PSTR("GoveeHelper: CloudTask: code %d, error '%s', %d light(s), %lu ms, stack free %u\n"), iCode, pszError,
     (pList != NULL ? pList->count : 0), (unsigned long)(millis() - uStart), (unsigned int)uxTaskGetStackHighWaterMark(NULL));
@@ -524,9 +551,12 @@ void GoveeHelper::CloudLoop() {
   this->Unlock();
   const size_t stFree = heap_caps_get_free_size(MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL);
   const size_t stBlock = heap_caps_get_largest_free_block(MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL);
+  const bool bPsram = goveeCloudHasPsram();
+  const size_t stNeedFree = (bPsram ? GOVEE_CLOUD_MIN_FREE_PSRAM : GOVEE_CLOUD_MIN_FREE);
+  const size_t stNeedBlock = (bPsram ? GOVEE_CLOUD_MIN_BLOCK_PSRAM : GOVEE_CLOUD_MIN_BLOCK);
   const char* pszError = "";
   if (WiFi.status() != WL_CONNECTED) pszError = "network";
-  else if (stFree < GOVEE_CLOUD_MIN_FREE || stBlock < GOVEE_CLOUD_MIN_BLOCK || global::GetFirmwareRunning()) pszError = "memory";
+  else if (stFree < stNeedFree || stBlock < stNeedBlock || global::GetFirmwareRunning()) pszError = "memory";
   else {
     m_bCloudTask = true;
     if (xTaskCreatePinnedToCore(&CloudTaskCode, "TaskGoveeCloud", GOVEE_CLOUD_STACK, this, DEFAULT_TASK_PRIORITY, NULL, SYSTEM_RUNNING_CORE) == pdPASS) return;
