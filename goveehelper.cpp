@@ -6,9 +6,6 @@
 #include <errno.h>
 #include <HTTPClient.h>
 #include <WiFiClientSecure.h>
-extern "C" {
-#include <esp_mem.h>   /* has no extern "C" of its own */
-}
 #include <mbedtls/platform.h>
 #include <lwip/sockets.h>
 
@@ -481,7 +478,7 @@ static void* goveeCloudCalloc(size_t n, size_t st) {
     void* p = heap_caps_calloc(n, st, MALLOC_CAP_8BIT | MALLOC_CAP_SPIRAM);
     if (p != NULL) return p;
   }
-  return esp_mbedtls_mem_calloc(n, st);
+  return heap_caps_calloc(n, st, MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL);   /* CONFIG_MBEDTLS_INTERNAL_MEM_ALLOC */
 }
 
 static bool goveeCloudHasPsram() {
@@ -529,7 +526,7 @@ void GoveeHelper::CloudTask() {
   if (goveeCloudHasPsram()) {
     s_hCloudPsramTask = xTaskGetCurrentTaskHandle();
     /* Stays set: for all other tasks it does what the default does, and free() is the same */
-    mbedtls_platform_set_calloc_free(&goveeCloudCalloc, &esp_mbedtls_mem_free);
+    mbedtls_platform_set_calloc_free(&goveeCloudCalloc, &heap_caps_free);
   }
   int iCode = 0;
   const uint32_t uStart = millis();
