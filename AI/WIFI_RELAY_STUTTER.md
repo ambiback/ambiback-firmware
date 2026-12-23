@@ -165,3 +165,14 @@ Ideas not built (the user decided to stop here):
 - **Reconnect automatically in a long slow phase:** measured, it gives about 4 minutes of fast phase, and every reconnect interrupts the LEDs for some seconds.
 - **Fixed send rate:** `esp_wifi_internal_set_fix_rate` (private API, `esp_private/wifi.h`) switches off the driver's rate choice and works on a running connection. It returns `ESP_ERR_NOT_SUPPORTED` while TX AMPDU is on, and the Arduino core 3.3.7 builds with `CONFIG_ESP_WIFI_AMPDU_TX_ENABLED` 1. So it would only work together with `wifino11n` = 1 (802.11b/g). It only helps if the driver's rate choice is the problem, not a busy channel or the access point.
 - Still open from above: change the router channel, restart the bridge during a slow phase.
+
+## Follow-up: automatic new connection (2026-12-23)
+
+Three failures of the same camera controller were measured, 45, less than 27 and about 11 minutes after connecting. This is worse than the slow phase above: 95 to 100 % of the pings to the camera got lost, 1 to 4 frames per second reached the receiver.
+
+- Only the camera is cut off. The receiver on the same access point and channel and the access point itself (a powerline WiFi adapter, not the router) lost no ping at the same time.
+- Restarting the access point (up for 324 days) did not help, the next failure came about 11 minutes later. Turning the camera off for 18 s did not help either.
+- A new WiFi connection helped within 12 s.
+- Signal of the camera -43 to -50 dBm. The cause is still open: the camera's WiFi driver or how it gets on with this access point. Next test: the camera on another access point.
+
+New option `relaywifireconnect`, off by default: see `linkwatch.h`. It repairs the link, it does not remove the cause.

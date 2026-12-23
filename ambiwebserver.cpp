@@ -2,6 +2,7 @@
 #include "globalincludes.h"
 #include "ambiwebserver.h"
 #include "ambiwebserver_handlers.h"
+#include "relaypace.h"
 #include "ambiwebserver_html.h"
 #include "jpegsize.h"
 
@@ -331,6 +332,7 @@ const char* rootCACertificate PROGMEM = \
 "-----END CERTIFICATE-----\n";
 
 void AmbiWebServer::handleClient() {
+  RelayPace_Loop();
   HandlePausedRequests();   /* answers /discover, /getscannetworksasjson and /getfirmwareindex */
   _yield(); 
 }

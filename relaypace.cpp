@@ -2,6 +2,7 @@
 #include "globalincludes.h"
 #include "global.h"
 #include "relaypace.h"
+#include "linkwatch.h"
 
 #if defined(ESP32)
 #include "ping/ping_sock.h"
@@ -32,6 +33,23 @@ static int64_t s_tPrevFrameUs = 0;
 static int32_t s_iFrameUsAvg = 0;
 static int32_t s_iCredit = 1000;               /* 1000 = one frame may be sent, at most 2000 */
 
+/* New WiFi connection when the link is dead (linkwatch.h). s_linkWatch belongs to the ping task,
+   the other tasks only set or read the flags. */
+#define LINKPROBE_COUNT 10
+static LinkWatch s_linkWatch;
+static volatile bool s_bWatchClear = false;
+static volatile bool s_bProbeWanted = false;    /* ping task -> main loop */
+static volatile bool s_bProbeRuns = false;
+static volatile bool s_bProbeDone = false;      /* probe task -> ping task */
+static volatile int s_iProbeSent = 0;
+static volatile int s_iProbeReceived = 0;
+static volatile bool s_bReconnectWanted = false; /* ping task -> main loop */
+static volatile uint32_t s_nReconnects = 0;
+
+static bool relayWatchOn() {
+  return global::GetRelayWifiReconnect() != 0 && global::GetAmbibackWifiDirectMode() == 0;
+}
+
 static int relayPaceLimitFps() {
   const int iMax = global::GetRelayMaxFps();
   return (iMax > 0 ? iMax : RELAYPACE_TOP_FPS);
@@ -57,6 +75,26 @@ static void relayPaceIdleCheck(esp_ping_handle_t hdl) {
   }
 }
 
+/* Ping task: one ping to the receiver was answered or not */
+static void relayWatchPing(bool bOk) {
+  if (s_bWatchClear) {
+    s_bWatchClear = false;
+    s_linkWatch.Clear();
+  }
+  if (!relayWatchOn()) return;
+  const uint32_t tNow = (uint32_t)(esp_timer_get_time() / 1000);
+  const bool bProbe = s_linkWatch.OnPing(bOk, tNow);
+  if (s_bProbeDone) {
+    s_bProbeDone = false;
+    if (s_linkWatch.OnProbe(s_iProbeSent, s_iProbeReceived, tNow))
+      s_bReconnectWanted = true;
+    s_bProbeRuns = false;
+  } else if (bProbe && !s_bProbeRuns) {
+    s_bProbeRuns = true;
+    s_bProbeWanted = true;
+  }
+}
+
 static void relayPaceOnSuccess(esp_ping_handle_t hdl, void* args) {
   uint32_t nMs = 0;
   esp_ping_get_profile(hdl, ESP_PING_PROF_TIMEGAP, &nMs, sizeof(nMs));
@@ -75,6 +113,7 @@ static void relayPaceOnSuccess(esp_ping_handle_t hdl, void* args) {
   } else {
     s_iGood = 0;
   }
+  relayWatchPing(true);
   relayPaceIdleCheck(hdl);
 }
 
@@ -86,6 +125,7 @@ static void relayPaceOnTimeout(esp_ping_handle_t hdl, void* args) {
     relayPaceSlower();
   else
     s_iGood = 0;
+  relayWatchPing(false);
   relayPaceIdleCheck(hdl);
 }
 
@@ -115,6 +155,7 @@ static void relayPaceStart(uint32_t ipv4) {
   }
   s_iPaceFps = RELAYPACE_TOP_FPS;
   s_iGood = 0;
+  s_bWatchClear = true;
   s_bPingRuns = true;
   esp_ping_start(s_hPing);
 }
@@ -147,7 +188,7 @@ bool RelayPace_AllowSend(uint32_t ipv4) {
   }
 
   const bool bPace = (global::GetRelayPace() != 0 && ipv4 != 0);
-  if (bPace) {
+  if (bPace || (ipv4 != 0 && relayWatchOn())) {
     if (!s_bPingRuns || s_nPingIp != ipv4) relayPaceStart(ipv4);
   } else if (s_bPingRuns) {
     relayPaceStop();
@@ -173,11 +214,62 @@ void RelayPace_GetStats(relaypacestats* pOut) {
   pOut->rttMs = s_iRttMs;
   pOut->dropped = s_nDropped;
   pOut->timeouts = s_nTimeouts;
+  pOut->reconnects = s_nReconnects;
+}
+
+/* Runs in the task of the probe */
+static void relayProbeOnEnd(esp_ping_handle_t hdl, void* args) {
+  uint32_t nSent = 0, nReceived = 0;
+  esp_ping_get_profile(hdl, ESP_PING_PROF_REQUEST, &nSent, sizeof(nSent));
+  esp_ping_get_profile(hdl, ESP_PING_PROF_REPLY, &nReceived, sizeof(nReceived));
+  esp_ping_delete_session(hdl);
+  s_iProbeSent = (int)nSent;
+  s_iProbeReceived = (int)nReceived;
+  s_bProbeDone = true;
+}
+
+static bool relayProbeStart() {
+  const uint32_t nGateway = (uint32_t)WiFi.gatewayIP();
+  if (nGateway == 0) return false;
+  esp_ping_config_t cfg = ESP_PING_DEFAULT_CONFIG();
+  ip_addr_t target;
+  IP_ADDR4(&target, (uint8_t)(nGateway & 0xFF), (uint8_t)((nGateway >> 8) & 0xFF), (uint8_t)((nGateway >> 16) & 0xFF), (uint8_t)((nGateway >> 24) & 0xFF));
+  cfg.target_addr = target;
+  cfg.count = LINKPROBE_COUNT;
+  cfg.interval_ms = RELAYPACE_INTERVAL_MS;
+  cfg.timeout_ms = RELAYPACE_TIMEOUT_MS;
+  cfg.data_size = 8;
+  cfg.task_stack_size = 3072;
+  esp_ping_callbacks_t cbs = { NULL, NULL, NULL, relayProbeOnEnd };
+  esp_ping_handle_t hProbe = NULL;
+  if (esp_ping_new_session(&cfg, &cbs, &hProbe) != ESP_OK) return false;
+  if (esp_ping_start(hProbe) != ESP_OK) {
+    esp_ping_delete_session(hProbe);
+    return false;
+  }
+  return true;
+}
+
+void RelayPace_Loop() {
+  if (s_bProbeWanted) {
+    s_bProbeWanted = false;
+    if (!relayProbeStart())
+      s_bProbeRuns = false;     /* no memory or no gateway: asked again later */
+  }
+  if (s_bReconnectWanted) {
+    s_bReconnectWanted = false;
+    if (relayWatchOn() && WiFi.status() == WL_CONNECTED) {
+      s_nReconnects = s_nReconnects + 1;
+      global::errprintf_P(PSTR("RelayPace: WiFi loses most packets, connect again (%u)\n"), (unsigned)s_nReconnects);
+      WiFi.reconnect();
+    }
+  }
 }
 
 #else
 
 bool RelayPace_AllowSend(uint32_t ipv4) { return true; }
-void RelayPace_GetStats(relaypacestats* pOut) { pOut->targetFps = 0; pOut->inFps = 0; pOut->rttMs = -1; pOut->dropped = 0; pOut->timeouts = 0; }
+void RelayPace_GetStats(relaypacestats* pOut) { pOut->targetFps = 0; pOut->inFps = 0; pOut->rttMs = -1; pOut->dropped = 0; pOut->timeouts = 0; pOut->reconnects = 0; }
+void RelayPace_Loop() {}
 
 #endif

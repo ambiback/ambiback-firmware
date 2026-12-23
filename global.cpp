@@ -148,6 +148,7 @@ byte global::m_bRelayPace = 1;
 int global::m_iRelayPaceBadMs = DEFAULT_RELAY_PACE_BAD_MS;
 int global::m_iRelayPaceGoodMs = DEFAULT_RELAY_PACE_GOOD_MS;
 int global::m_iRelayMaxFps = 0;
+byte global::m_bRelayWifiReconnect = 0;
 #if defined(ENABLE_WIFI_AP)
 bool global::m_bWifiProvisioningEnabled = true;
 byte global::m_bWifiProvisioningTimeoutMinutes = WIFI_PROVISIONING_BOOT_WINDOW_DEFAULT_MINUTES;

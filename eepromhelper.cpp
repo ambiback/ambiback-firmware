@@ -104,6 +104,7 @@ void EEPROMHelper::LoadSettings() {
   global::SetRelayPaceBadMs(g_Preferences.getInt("RlyPaceBad", DEFAULT_RELAY_PACE_BAD_MS), false);
   global::SetRelayPaceGoodMs(g_Preferences.getInt("RlyPaceGood", DEFAULT_RELAY_PACE_GOOD_MS), false);
   global::SetRelayMaxFps(g_Preferences.getInt("RlyMaxFps", 0), false);
+  global::SetRelayWifiReconnect((byte) g_Preferences.getChar("RlyWifiReconn", (char)0), false);
   global::m_pLedHelper->SetFadeSmooth((byte) g_Preferences.getChar("LedFadeSmooth", (char)0), false);
 
   /* Read ColorCorRed */

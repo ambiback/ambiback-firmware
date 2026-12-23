@@ -498,7 +498,7 @@ static bool isProtectedParam(const String& strParam) {
   static const char* const aProtected[] = {
     "setdeviceappass", "setdeviceapssid", "setwifiapenable", "setprovisioningenable", "setprovisioningtimeout",
     "setrelaytarget", "setrelaytodirect", "setrelaywifidirect", "setrelaymode",
-    "setrelaypace", "setrelaypacebadms", "setrelaypacegoodms", "setrelaymaxfps", "setwifino11b", "setwifino11n",
+    "setrelaypace", "setrelaypacebadms", "setrelaypacegoodms", "setrelaymaxfps", "setrelaywifireconnect", "setwifino11b", "setwifino11n",
     "setdebugsyslogserver", "setdebugsyslogport", "setdebugsyslog", "setdebugserial", "setdebugultra", "setwififail",
     "sethuebridgeip", "sethuebridgeuser", "sethuebridgeclientkey"
   };
@@ -566,6 +566,14 @@ void handleSetParameter(AsyncWebServerRequest *request) {
           int iNew = strValue.toInt();
           if (iNew >= 5 && iNew <= 1000 && iNew < global::GetRelayPaceBadMs()) {
             global::SetRelayPaceGoodMs(iNew);
+            strResult = PSTR("Successfully set new value ") + strValue;
+          } else {
+            strResult = strParam + PSTR(" invalid value");
+          }
+        } else if (strParam.equals("setrelaywifireconnect")) {
+          int iNew = strValue.toInt();
+          if (iNew == 0 || iNew == 1) {
+            global::SetRelayWifiReconnect((byte)iNew);
             strResult = PSTR("Successfully set new value ") + strValue;
           } else {
             strResult = strParam + PSTR(" invalid value");
@@ -1782,8 +1790,8 @@ void handleGetParametersAsJson(AsyncWebServerRequest *request){
   response->printf_P(PSTR("\t \"ambibackrelaydirect\": \"%d\",\n"), global::GetAmbibackRelayModeDirect());
   response->printf_P(PSTR("\t \"ambibackrelaywifidirect\": \"%d\",\n"), global::GetAmbibackWifiDirectMode());
   response->printf_P(PSTR("\t \"ambibackrelaymode\": \"%d\",\n"), global::GetAmbibackRelayMode());
-  response->printf_P(PSTR("\t \"relaypace\": \"%d\",\n\t \"relaypacebadms\": \"%d\",\n\t \"relaypacegoodms\": \"%d\",\n\t \"relaymaxfps\": \"%d\",\n"),
-    global::GetRelayPace(), global::GetRelayPaceBadMs(), global::GetRelayPaceGoodMs(), global::GetRelayMaxFps());
+  response->printf_P(PSTR("\t \"relaypace\": \"%d\",\n\t \"relaypacebadms\": \"%d\",\n\t \"relaypacegoodms\": \"%d\",\n\t \"relaymaxfps\": \"%d\",\n\t \"relaywifireconnect\": \"%d\",\n"),
+    global::GetRelayPace(), global::GetRelayPaceBadMs(), global::GetRelayPaceGoodMs(), global::GetRelayMaxFps(), global::GetRelayWifiReconnect());
 #endif
 
   response->printf_P(PSTR("\t\"finished\": \"0\"\n")); 
@@ -2125,8 +2133,8 @@ void handleGetDiagAsJson(AsyncWebServerRequest *request){
     (global::GetWifiNo11b() ? 1 : 0), (global::GetWifiNo11n() ? 1 : 0), global::GetWifiRadioErr11b(), global::GetWifiRadioErrProto());
   relaypacestats pace;
   RelayPace_GetStats(&pace);
-  response->printf_P(PSTR("\t\"relaytargetfps\": %d,\n\t\"relayinfps\": %d,\n\t\"relayrttms\": %d,\n\t\"relaydropped\": %u,\n\t\"relaypingtimeouts\": %u,\n"),
-    pace.targetFps, pace.inFps, pace.rttMs, (unsigned)pace.dropped, (unsigned)pace.timeouts);
+  response->printf_P(PSTR("\t\"relaytargetfps\": %d,\n\t\"relayinfps\": %d,\n\t\"relayrttms\": %d,\n\t\"relaydropped\": %u,\n\t\"relaypingtimeouts\": %u,\n\t\"relayreconnects\": %u,\n"),
+    pace.targetFps, pace.inFps, pace.rttMs, (unsigned)pace.dropped, (unsigned)pace.timeouts, (unsigned)pace.reconnects);
   udpsendstats udp;
   UdpServer_GetSendStats(&udp);
   response->printf_P(PSTR("\t\"udpsendok\": %u,\n\t\"udpsendfail\": %u,\n\t\"udpsendslow\": %u,\n\t\"udpsendmaxus\": %u,\n\t\"udpsendsumus\": %llu,\n"),
