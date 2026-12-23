@@ -1,0 +1,21 @@
+wifilog.cpp
+  s_8c11a9493c76b3::t_31d1e194594e0c 40-42,44-70,74,82,120-124,165-169,179,197-198,225,228-229,236-248,265,272
+wifilog.h
+  s_8c11a9493c76b3::t_c74bb88d4b885a 10
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "520f7f38daa999c5cca5f321204faf23e32b3bb9",
+  "prompts": {},
+  "sessions": {
+    "s_8c11a9493c76b3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b062a2f8-b720-486c-8cd4-099a582d0e86",
+        "model": "unknown"
+      },
+      "human_author": "Andre Lorbach <1675286+alorbach@users.noreply.github.com>"
+    }
+  }
+}
