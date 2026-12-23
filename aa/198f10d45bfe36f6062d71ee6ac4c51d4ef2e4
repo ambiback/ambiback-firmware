@@ -1,0 +1,48 @@
+huearea.h
+  s_8c11a9493c76b3::t_0381ead8f53f44 12,39,94
+jsonreader.h
+  s_8c11a9493c76b3::t_0381ead8f53f44 1-129
+ambiwebserver_api.cpp
+  s_8c11a9493c76b3::t_e0bb8b9314e85a 1915-1922,1989,2008-2009,2020-2025,2063-2086
+ambiwebserver_handlers.h
+  s_8c11a9493c76b3::t_e0bb8b9314e85a 52-53
+tests/hue_area_test.cpp
+  s_8c11a9493c76b3::t_0381ead8f53f44 13
+goveehelper.h
+  s_8c11a9493c76b3::t_e0bb8b9314e85a 13,25-33,69-78,90-94,122-130
+  s_8c11a9493c76b3::t_d26a4fd827f66d 131
+tests/govee_test.cpp
+  s_8c11a9493c76b3::t_e0bb8b9314e85a 5,385-444,451
+ambiwebserver.cpp
+  s_8c11a9493c76b3::t_e0bb8b9314e85a 389-390
+README.de.md
+  s_8c11a9493c76b3::t_3a7fe5da2e9c69 74
+README.md
+  s_8c11a9493c76b3::t_3a7fe5da2e9c69 74
+AGENTS.md
+  s_8c11a9493c76b3::t_3a7fe5da2e9c69 218-219,404,537-538,541-542
+huehelper.cpp
+  s_8c11a9493c76b3::t_0381ead8f53f44 967,978,982
+eepromhelper.cpp
+  s_8c11a9493c76b3::t_e0bb8b9314e85a 12,618-619
+goveehelper.cpp
+  s_8c11a9493c76b3::t_e0bb8b9314e85a 7-8,59-61,65,181,365-539,564
+goveecloud.h
+  s_8c11a9493c76b3::t_e0bb8b9314e85a 1-181
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "aa198f10d45bfe36f6062d71ee6ac4c51d4ef2e4",
+  "prompts": {},
+  "sessions": {
+    "s_8c11a9493c76b3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b062a2f8-b720-486c-8cd4-099a582d0e86",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Andre Lorbach <1675286+alorbach@users.noreply.github.com>"
+    }
+  }
+}
