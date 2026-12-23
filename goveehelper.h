@@ -10,6 +10,7 @@
 #include <freertos/semphr.h>
 #include <freertos/task.h>
 #include "goveelight.h"
+#include "goveecloud.h"
 
 #define GOVEE_MAX_LIGHTS 4       /* each light is a WiFi packet per frame: 4 x 25 per second */
 #define GOVEE_MAX_FOUND 8        /* lights listed after a search */
@@ -21,7 +22,15 @@
 #define GOVEE_SHUTDOWN_MS 1500   /* longest wait for the lights before a restart */
 #define GOVEE_TASK_STACK 4608
 #define GOVEE_TASK_RETRY_MS 5000
+#define GOVEE_CLOUD_STACK 10240      /* a TLS handshake needs much more than TaskGovee has */
+#define GOVEE_CLOUD_CACHE_MS 60000   /* a search asks Govee at most once in this time */
+#define GOVEE_CLOUD_BODY_MAX 262144
+/* TLS takes about 45 KB of the internal memory in blocks of 17 KB, plus the stack. WiFi and the
+   camera must not run out of it meanwhile. */
+#define GOVEE_CLOUD_MIN_FREE 75000
+#define GOVEE_CLOUD_MIN_BLOCK 20000
 
+enum GoveeCloudState { GOVEE_CLOUD_IDLE, GOVEE_CLOUD_RUNNING, GOVEE_CLOUD_DONE, GOVEE_CLOUD_FAILED };
 enum GoveeSearchState { GOVEE_SEARCH_IDLE, GOVEE_SEARCH_RUNNING, GOVEE_SEARCH_DONE };
 
 /* What the task reports about one light */
@@ -57,6 +66,16 @@ public:
   GoveeSearchState GetSearchState() const { return m_search; }
   int GetFound(GoveeFound* pOut, int iMax);
 
+  /* Govee account: names and segments, see goveecloud.h. The key itself is never given out. */
+  bool SetApiKey(const char* pszKey, bool bSave);   /* empty = remove, false when it cannot be a key */
+  bool HasApiKey() const { return m_szApiKey[0] != 0; }
+  void StartCloud(bool bForce);
+  GoveeCloudState GetCloudState() const { return m_cloud; }
+  const char* GetCloudError() const { return m_pszCloudError; }
+  int GetCloudCount();
+  bool GetCloudDevice(int iIndex, GoveeCloudDevice* pOut);
+  bool FindCloudDevice(const char* pszId, GoveeCloudDevice* pOut);
+
   /* New colors of the LED strip. Called by the LED tasks: copies and returns. */
   void PublishFrame(const void* pRgb, size_t numLeds, byte bHorizontal, byte bVertical, byte bDirection);
 
@@ -68,6 +87,11 @@ public:
 
 private:
   static void TaskCode(void* pv);
+  static void CloudTaskCode(void* pv);
+  void CloudTask();
+  void CloudLoop();
+  void CloudEnd(uint32_t uGeneration, GoveeCloudList* pList, const char* pszError);
+  void NameFromCloud(int iSlot);
   void Task();
   bool IsActive() const;
   bool IsNeeded();
@@ -94,6 +118,16 @@ private:
   bool m_bSearchRequest;
   char m_szSearchIp[GOVEE_IP_MAX];
   volatile GoveeSearchState m_search;
+
+  /* m_mutex: key, list, request. The list is only allocated after an answer. */
+  char m_szApiKey[GOVEE_KEY_MAX];
+  GoveeCloudList* m_pCloudList;
+  uint32_t m_uCloudGeneration;             /* counts the changes of the key: an answer for an old key is dropped */
+  uint32_t m_uCloudTime;
+  bool m_bCloudRequest;
+  volatile bool m_bCloudTask;
+  volatile GoveeCloudState m_cloud;
+  const char* volatile m_pszCloudError;    /* "", "key", "limit", "network", "memory" or "answer" */
 
   GoveeLight m_light[GOVEE_MAX_LIGHTS];    /* used by the task only */
   GoveeRuntime m_runtime[GOVEE_MAX_LIGHTS];

@@ -386,6 +386,8 @@ void AmbiWebServer::InitServer() {
   pWebServer->on(PSTR("/addgoveelight"), HTTP_GET, &handleAddGoveeLight);
   pWebServer->on(PSTR("/setgoveelight"), HTTP_GET, &handleSetGoveeLight);
   pWebServer->on(PSTR("/deletegoveelight"), HTTP_GET, &handleDeleteGoveeLight);
+  pWebServer->on(PSTR("/setgoveekey"), HTTP_GET, &handleSetGoveeKey);                                  // API key of the Govee account
+  pWebServer->on(PSTR("/goveecloud"), HTTP_GET, &handleGoveeCloud);                                    // names and segments from the account
 # endif
 # if defined(ENABLE_WIFI_AP)
   pWebServer->on(PSTR("/getprovisioningasjson"), HTTP_GET, &handleGetProvisioningAsJson);           // Get provisioning state as JSON String

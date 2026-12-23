@@ -9,6 +9,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include "jsonreader.h"
 
 #define HUE_UUID_LENGTH 36
 #define HUE_AREA_MAX_CHANNELS 20        // Limit of the bridge
@@ -26,95 +27,6 @@ struct HueArea {
   HueAreaChannel channels[HUE_AREA_MAX_CHANNELS];
 };
 
-// Minimal JSON reader: reports single values and the end of objects, with the keys leading there
-class HueJsonReader {
-public:
-  HueJsonReader() : m_iDepth(0), m_bString(false), m_bEscape(false), m_bExpectKey(false), m_bWasString(false), m_stLen(0) {
-    memset(m_szKeys, 0, sizeof(m_szKeys));
-    memset(m_bObject, 0, sizeof(m_bObject));
-  }
-  virtual ~HueJsonReader() {}
-
-  void Feed(char c) {
-    if (m_bString) {
-      if (m_bEscape) { m_bEscape = false; Append(c); }
-      else if (c == '\\') m_bEscape = true;
-      else if (c == '"') { m_bString = false; m_bWasString = true; }
-      else Append(c);
-      return;
-    }
-    switch (c) {
-      case '"':
-        m_bString = true;
-        m_stLen = 0;
-        break;
-      case ':':
-        if (m_bExpectKey) {
-          if (m_iDepth < MAX_DEPTH) {
-            size_t stLen = (m_stLen < KEY_SIZE - 1 ? m_stLen : KEY_SIZE - 1);
-            memcpy(m_szKeys[m_iDepth], m_szText, stLen);
-            m_szKeys[m_iDepth][stLen] = '\0';
-          }
-          m_bExpectKey = false;
-          ClearText();
-        }
-        break;
-      case ',':
-        EndValue();
-        m_bExpectKey = InObject();
-        break;
-      case '{':
-      case '[':
-        ClearText();
-        m_iDepth++;
-        if (m_iDepth < MAX_DEPTH) {
-          m_bObject[m_iDepth] = (c == '{');
-          m_szKeys[m_iDepth][0] = '\0';
-        }
-        m_bExpectKey = (c == '{');
-        break;
-      case '}':
-      case ']':
-        EndValue();
-        if (c == '}' && m_iDepth < MAX_DEPTH)
-          OnObjectEnd(m_iDepth);
-        if (m_iDepth > 0) m_iDepth--;
-        m_bExpectKey = false;
-        break;
-      case ' ': case '\t': case '\r': case '\n':
-        break;
-      default:
-        Append(c);
-    }
-  }
-
-protected:
-  enum { MAX_DEPTH = 12, KEY_SIZE = 16, TEXT_SIZE = 48 };
-  // The value of the last key at iDepth
-  virtual void OnValue(int iDepth, const char* pszValue) = 0;
-  virtual void OnObjectEnd(int iDepth) = 0;
-  bool Key(int iDepth, const char* pszKey) const { return strcmp(m_szKeys[iDepth], pszKey) == 0; }
-
-private:
-  bool InObject() const { return m_iDepth < MAX_DEPTH && m_bObject[m_iDepth]; }
-  void ClearText() { m_stLen = 0; m_bWasString = false; }
-  void Append(char c) { if (m_stLen < TEXT_SIZE - 1) m_szText[m_stLen++] = c; }
-  void EndValue() {
-    if ((m_stLen > 0 || m_bWasString) && InObject() && !m_bExpectKey) {
-      m_szText[m_stLen] = '\0';
-      OnValue(m_iDepth, m_szText);
-    }
-    ClearText();
-  }
-
-  int m_iDepth;
-  bool m_bString, m_bEscape, m_bExpectKey, m_bWasString;
-  size_t m_stLen;
-  char m_szText[TEXT_SIZE];
-  char m_szKeys[MAX_DEPTH][KEY_SIZE];
-  bool m_bObject[MAX_DEPTH];
-};
-
 static inline void hueCopyUuid(char* pszDest, const char* pszSource) {
   size_t stLen = strlen(pszSource);
   if (stLen != HUE_UUID_LENGTH) stLen = 0;
@@ -124,7 +36,7 @@ static inline void hueCopyUuid(char* pszDest, const char* pszSource) {
 
 // GET /clip/v2/resource/entertainment_configuration: finds the area with the old group ID
 //   {"data":[{"id":"..","id_v1":"/groups/204","channels":[{"channel_id":0,"members":[{"service":{"rid":".."}}]}]}]}
-class HueAreaReader : public HueJsonReader {
+class HueAreaReader : public JsonReader {
 public:
   HueAreaReader(int iGroupID, HueArea* pArea) : m_iGroupID(iGroupID), m_pArea(pArea) {
     memset(pArea, 0, sizeof(*pArea));
@@ -179,7 +91,7 @@ private:
 
 // GET /clip/v2/resource/entertainment: which light belongs to the service of each channel
 //   {"data":[{"id":"..","id_v1":"/lights/3"}]}
-class HueServiceReader : public HueJsonReader {
+class HueServiceReader : public JsonReader {
 public:
   explicit HueServiceReader(HueArea* pArea) : m_pArea(pArea), m_iLight(-1) { m_szID[0] = '\0'; }
 

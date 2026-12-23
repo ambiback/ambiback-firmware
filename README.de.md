@@ -71,7 +71,7 @@ Diese Werte lassen sich als Compiler-Flag überschreiben:
 
 ## Govee-Leuchten
 
-Der Controller kann seine Farben über WLAN an bis zu vier Govee-Leuchten senden, ohne App oder PC. Schalte dafür zuerst in der Govee-Home-App bei jeder Leuchte **LAN-Steuerung** ein. Je Leuchte gibt es zwei Modi: eine Farbe pro Segment (von Govee nicht dokumentiert, nicht bei jedem Modell möglich) oder eine Farbe für die ganze Leuchte (jedes Modell mit LAN-Steuerung). Eine Leuchte kann immer nur von einem Programm gesteuert werden. Auf `ESP32_M5ST_CAM` und `ESP32_TTGO_CAM_JOURNAL` nicht verfügbar, dort reicht der Speicher nicht. Die Einstellungen sind bisher nur über die Web-API erreichbar, siehe „Govee“ in [AGENTS.md](AGENTS.md). Noch nicht mit echter Hardware getestet.
+Der Controller kann seine Farben über WLAN an bis zu vier Govee-Leuchten senden, ohne App oder PC. Schalte dafür zuerst in der Govee-Home-App bei jeder Leuchte **LAN-Steuerung** ein. Je Leuchte gibt es zwei Modi: eine Farbe pro Segment (von Govee nicht dokumentiert, nicht bei jedem Modell möglich) oder eine Farbe für die ganze Leuchte (jedes Modell mit LAN-Steuerung). Eine Leuchte kann immer nur von einem Programm gesteuert werden. Auf `ESP32_M5ST_CAM` und `ESP32_TTGO_CAM_JOURNAL` nicht verfügbar, dort reicht der Speicher nicht. Mit einem API-Schlüssel deines Govee-Kontos (optional, in der Govee-Home-App zu beantragen) liest der Controller auch Namen und Segmentzahl deiner Leuchten bei Govee aus; die Farben bleiben immer in deinem Netz. Der Schlüssel liegt unverschlüsselt auf dem Controller. Die Einstellungen sind bisher nur über die Web-API erreichbar, siehe „Govee“ in [AGENTS.md](AGENTS.md). Noch nicht mit echter Hardware getestet.
 
 ## Sicherheit
 

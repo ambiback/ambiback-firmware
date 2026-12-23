@@ -2,6 +2,7 @@
 // start/stop of a light with a simulated clock and light (goveelight.h):
 //   g++ -Wall -Wextra -I. tests/govee_test.cpp -o /tmp/govee_test && /tmp/govee_test
 #include "goveelight.h"
+#include "goveecloud.h"
 #include <string>
 #include <vector>
 
@@ -381,12 +382,73 @@ static void light() {
   check(s.light.State() == GOVEE_IDLE && count(s, "devStatus") == (int)s.sent.size(), "stopped before the start: nothing changed at the light");
 }
 
+static std::string field(const std::string& name, const std::string& rest) { return "{\"fieldName\":\"" + name + "\"," + rest + "}"; }
+static std::string options(int n) {
+  std::string s = "\"options\":[";
+  for (int i = 0; i < n; i++) s += (i ? "," : "") + std::string("{\"value\":") + std::to_string(i) + "}";
+  return s + "]";
+}
+static std::string cap(const char* type, const std::string& fields) {
+  return std::string("{\"type\":\"devices.capabilities.") + type + "\",\"instance\":\"x\",\"parameters\":{\"dataType\":\"STRUCT\",\"fields\":[" + fields + "]}}";
+}
+static std::string device(const std::string& id, const std::string& name, const std::string& caps) {
+  return "{\"sku\":\"H619A\",\"device\":\"" + id + "\",\"deviceName\":\"" + name + "\",\"type\":\"devices.types.light\",\"capabilities\":[" + caps + "]}";
+}
+static bool cloudRead(const std::string& s, GoveeCloudList* p) {
+  GoveeCloudReader r(p);
+  for (char c : s) r.Feed(c);
+  return r.Ok();
+}
+
+static void cloud() {
+  GoveeCloudList l;
+  const std::string onOff = "{\"type\":\"devices.capabilities.on_off\",\"instance\":\"powerSwitch\",\"parameters\":{\"dataType\":\"ENUM\",\"options\":[{\"name\":\"on\",\"value\":1}]}}";
+  const std::string color = "{\"type\":\"devices.capabilities.color_setting\",\"instance\":\"colorRgb\",\"parameters\":{\"dataType\":\"INTEGER\",\"range\":{\"min\":0,\"max\":16777215}}}";
+  const std::string rgb = field("rgb", "\"range\":{\"min\":0,\"max\":9999}");
+  const std::string all = "{\"code\":200,\"message\":\"success\",\"data\":[" +
+    device("1F:80:C5:32:32:36:72:4E", "B\\u00fcro \\ud83d\\ude00 \\\"TV\\\"", onOff + "," + color + "," +
+      cap("segment_color_setting", field("segment", "\"size\":{\"min\":1,\"max\":15},\"elementRange\":{\"min\":0,\"max\":14}," + options(15)) + "," + rgb)) + "," +
+    device("AA:01", "Steckdose", onOff) + "," +
+    device("AA:02", "Bereich", cap("segment_color_setting", rgb + "," + field("segment", "\"elementRange\":{\"min\":0,\"max\":9}"))) + "," +
+    device("AA:03", "Lampe", color) + "," +
+    device("AA:04", "Gr\xc3\xb6\xc3\x9f" "e", cap("segment_color_setting", "{\"size\":{\"min\":1,\"max\":7},\"fieldName\":\"segment\"}")) + "]}";
+  check(cloudRead(all, &l) && l.count == 4, "cloud: lights only, not the plug");
+  check(l.device[0].segments == 15 && l.device[1].segments == 10 && l.device[2].segments == 0 && l.device[3].segments == 7,
+    "cloud: segments from options, range and size, none for a lamp with one color");
+  check(std::string(l.device[0].name) == "B\xc3\xbcro \xf0\x9f\x98\x80 TV" && std::string(l.device[3].name) == "Gr\xc3\xb6\xc3\x9f" "e", "cloud: names with umlauts and emoji, no quotes");
+  check(goveeCloudFind(&l, "1f80c5323236724e") == &l.device[0] && goveeCloudFind(&l, "AA:02") == &l.device[1], "cloud: found by the id of the LAN scan");
+  check(goveeCloudFind(&l, "AA:0") == NULL && goveeCloudFind(&l, "") == NULL && goveeCloudFind(NULL, "AA:02") == NULL, "cloud: unknown id");
+  bool bShort = true;
+  for (size_t i = 0; i < all.size(); i++) bShort = bShort && !cloudRead(all.substr(0, i), &l);
+  check(bShort, "cloud: an answer that ends early is an error at every length");
+  check(!cloudRead("{\"code\":401,\"message\":\"no\"}", &l) && !cloudRead("<html></html>", &l), "cloud: error answers");
+  check(cloudRead("{\"code\":200,\"data\":[]}", &l) && l.count == 0, "cloud: account without devices");
+  std::string many;
+  for (int i = 0; i < 40; i++) many += (i ? "," : "") + device("BB:" + std::to_string(i), "x", color);
+  check(cloudRead("{\"code\":200,\"data\":[" + many + "]}", &l) && l.count == GOVEE_CLOUD_DEVICES, "cloud: more devices than places");
+  cloudRead(std::string(500, '[') + std::string(500, '{') + "\"\\uzzzz\\ud800\":\"\\udc00\"" + std::string(2000, '}'), &l);
+  check(true, "cloud: nonsense does no harm");
+
+  check(goveeKeyValid("12345678-abcd-ABCD-9999-123456789012") && !goveeKeyValid("-") && !goveeKeyValid("") &&
+    !goveeKeyValid("12345678-abcd-ABCD\r\nHost: x") && !goveeKeyValid(std::string(65, 'a').c_str()) && goveeKeyValid(std::string(64, 'a').c_str()), "cloud: keys");
+  bool bSum = true;
+  for (int n = 1; n <= GOVEE_MAX_SEGMENTS; n++) {
+    LampLayout y = {};
+    goveeSuggestLayout(n, &y);
+    bSum = bSum && lampSegments(y) == n && y.side[LAMP_LEFT] == y.side[LAMP_RIGHT];
+  }
+  LampLayout y = {};
+  goveeSuggestLayout(16, &y);
+  check(bSum && y.side[LAMP_TOP] == 5 && y.side[LAMP_LEFT] == 3, "cloud: suggested layout has all segments");
+}
+
 int main() {
   packets();
   answers();
   settings();
   mapping();
   light();
+  cloud();
   printf(g_iFail ? "%d FAILED\n" : "all ok\n", g_iFail);
   return g_iFail ? 1 : 0;
 }

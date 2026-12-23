@@ -4,6 +4,8 @@
 #ifdef ENABLE_GOVEE
 #include "goveehelper.h"
 #include <errno.h>
+#include <HTTPClient.h>
+#include <WiFiClientSecure.h>
 #include <lwip/sockets.h>
 
 /* Buffers of the task */
@@ -54,10 +56,13 @@ static int goveeOpenSocket() {
 
 GoveeHelper::GoveeHelper()
   : m_bSupport(0), m_bFps(GOVEE_FPS_DEFAULT), m_bShutdown(false), m_bTaskRunning(false), m_bTaskFailed(false), m_uTaskFailed(0),
-    m_uChanged(0), m_iFound(0), m_bSearchRequest(false), m_search(GOVEE_SEARCH_IDLE), m_uFrameSeq(0), m_uFrameTime(0) {
+    m_uChanged(0), m_iFound(0), m_bSearchRequest(false), m_search(GOVEE_SEARCH_IDLE),
+    m_pCloudList(NULL), m_uCloudGeneration(0), m_uCloudTime(0), m_bCloudRequest(false), m_bCloudTask(false),
+    m_cloud(GOVEE_CLOUD_IDLE), m_pszCloudError(""), m_uFrameSeq(0), m_uFrameTime(0) {
   m_mutex = xSemaphoreCreateMutex();
   portMUX_INITIALIZE(&m_frameMux);
   memset(m_config, 0, sizeof(m_config));
+  memset(m_szApiKey, 0, sizeof(m_szApiKey));
   memset(m_bDirty, 0, sizeof(m_bDirty));
   memset(m_found, 0, sizeof(m_found));
   memset(m_szSearchIp, 0, sizeof(m_szSearchIp));
@@ -173,6 +178,7 @@ void GoveeHelper::AddFound(const char* pszIp, const GoveeFound& found) {
     snprintf(c.ip, sizeof(c.ip), "%s", pszIp);
     snprintf(c.id, sizeof(c.id), "%s", found.id);
     snprintf(c.sku, sizeof(c.sku), "%s", found.sku);
+    this->NameFromCloud(i);
     m_bDirty[i] = true;
     m_uChanged = millis();
     break;
@@ -356,6 +362,181 @@ void GoveeHelper::Task() {
   free(w);
 }
 
+/* --- Govee account ------------------------------------------------------------------ */
+
+bool GoveeHelper::SetApiKey(const char* pszKey, bool bSave) {
+  if (pszKey[0] && !goveeKeyValid(pszKey)) return false;
+  this->Lock();
+  snprintf(m_szApiKey, sizeof(m_szApiKey), "%s", pszKey);
+  free(m_pCloudList);
+  m_pCloudList = NULL;
+  m_uCloudGeneration++;
+  m_bCloudRequest = false;
+  m_cloud = GOVEE_CLOUD_IDLE;
+  m_pszCloudError = "";
+  this->Unlock();
+  if (bSave) {
+    char szSave[GOVEE_KEY_MAX];
+    snprintf(szSave, sizeof(szSave), "%s", (pszKey[0] ? pszKey : "-"));   /* "-" is no valid key: none */
+    global::m_pEepromHelper->SetSettingString("GvApiKey", szSave, sizeof(szSave));
+  }
+  return true;
+}
+
+void GoveeHelper::StartCloud(bool bForce) {
+  this->Lock();
+  const bool bFresh = (m_cloud == GOVEE_CLOUD_DONE && millis() - m_uCloudTime < GOVEE_CLOUD_CACHE_MS);
+  if (m_szApiKey[0] && m_cloud != GOVEE_CLOUD_RUNNING && (bForce || !bFresh)) {
+    m_bCloudRequest = true;
+    m_cloud = GOVEE_CLOUD_RUNNING;
+    m_pszCloudError = "";
+  }
+  this->Unlock();
+}
+
+int GoveeHelper::GetCloudCount() {
+  this->Lock();
+  const int n = (m_pCloudList != NULL ? m_pCloudList->count : 0);
+  this->Unlock();
+  return n;
+}
+
+bool GoveeHelper::GetCloudDevice(int iIndex, GoveeCloudDevice* pOut) {
+  this->Lock();
+  const bool bOk = (m_pCloudList != NULL && iIndex >= 0 && iIndex < m_pCloudList->count);
+  if (bOk) *pOut = m_pCloudList->device[iIndex];
+  this->Unlock();
+  return bOk;
+}
+
+bool GoveeHelper::FindCloudDevice(const char* pszId, GoveeCloudDevice* pOut) {
+  this->Lock();
+  const GoveeCloudDevice* p = goveeCloudFind(m_pCloudList, pszId);
+  if (p != NULL) *pOut = *p;
+  this->Unlock();
+  return p != NULL;
+}
+
+/* A light without a name gets the one of the Govee Home app. Segments are not touched: the user
+   may have counted them, and the number of Govee is not always the one of the LAN mode.
+   Called with the lock. */
+void GoveeHelper::NameFromCloud(int iSlot) {
+  GoveeConfig& c = m_config[iSlot];
+  const GoveeCloudDevice* p = goveeCloudFind(m_pCloudList, c.id);
+  if (!c.ip[0] || c.name[0] || p == NULL || !p->name[0]) return;
+  memcpy(c.name, p->name, sizeof(c.name));
+  m_bDirty[iSlot] = true;
+  m_uChanged = millis();
+}
+
+/* Takes over pList */
+void GoveeHelper::CloudEnd(uint32_t uGeneration, GoveeCloudList* pList, const char* pszError) {
+  this->Lock();
+  if (uGeneration == m_uCloudGeneration) {
+    if (pszError[0] == 0) {   /* after an error the list from before stays */
+      GoveeCloudList* pOld = m_pCloudList;
+      m_pCloudList = pList;
+      pList = pOld;
+      for (int i = 0; i < GOVEE_MAX_LIGHTS; i++) this->NameFromCloud(i);
+    }
+    m_uCloudTime = millis();
+    m_pszCloudError = pszError;
+    m_cloud = (pszError[0] ? GOVEE_CLOUD_FAILED : GOVEE_CLOUD_DONE);
+  }
+  this->Unlock();
+  free(pList);
+}
+
+/* Hands the answer to the parser instead of storing it */
+class GoveeCloudStream : public Stream {
+public:
+  explicit GoveeCloudStream(GoveeCloudReader* pReader) : m_pReader(pReader), m_stTotal(0) {}
+  size_t write(uint8_t c) override { return this->write(&c, 1); }
+  size_t write(const uint8_t* pb, size_t st) override {
+    m_stTotal += st;
+    if (m_stTotal > GOVEE_CLOUD_BODY_MAX) return 0;   /* ends the download */
+    for (size_t i = 0; i < st; i++) m_pReader->Feed((char)pb[i]);
+    return st;
+  }
+  int available() override { return 0; }
+  int read() override { return -1; }
+  int peek() override { return -1; }
+  void flush() override {}
+private:
+  GoveeCloudReader* m_pReader;
+  size_t m_stTotal;
+};
+
+/* The list of devices of the account. Returns "" or the error. */
+static const char* goveeCloudFetch(const char* pszKey, GoveeCloudList* pList, int* piCode) {
+  WiFiClientSecure client;
+  client.setCACert(GOVEE_CLOUD_CA);
+  client.setHandshakeTimeout(10);
+  HTTPClient http;
+  http.setConnectTimeout(5000);
+  http.setTimeout(8000);
+  if (!http.begin(client, "https://" GOVEE_CLOUD_HOST GOVEE_CLOUD_PATH)) return "network";
+  http.addHeader("Govee-API-Key", pszKey);
+  *piCode = http.GET();   /* follows no redirects: the key stays with this host */
+  const char* pszError = "";
+  if (*piCode == 401 || *piCode == 403) pszError = "key";
+  else if (*piCode == 429) pszError = "limit";
+  else if (*piCode < 0) pszError = "network";
+  else if (*piCode != HTTP_CODE_OK) pszError = "answer";
+  else {
+    GoveeCloudReader reader(pList);
+    GoveeCloudStream stream(&reader);
+    const int iRead = http.writeToStream(&stream);
+    if (!reader.Ok()) pszError = (iRead < 0 ? "network" : "answer");
+  }
+  http.end();
+  return pszError;
+}
+
+void GoveeHelper::CloudTaskCode(void* pv) {
+  ((GoveeHelper*)pv)->CloudTask();
+  vTaskDelete(NULL);
+}
+
+void GoveeHelper::CloudTask() {
+  char szKey[GOVEE_KEY_MAX];
+  this->Lock();
+  memcpy(szKey, m_szApiKey, sizeof(szKey));
+  const uint32_t uGeneration = m_uCloudGeneration;
+  this->Unlock();
+  GoveeCloudList* pList = (GoveeCloudList*)calloc(1, sizeof(GoveeCloudList));
+  int iCode = 0;
+  const uint32_t uStart = millis();
+  const char* pszError = (pList == NULL ? "memory" : goveeCloudFetch(szKey, pList, &iCode));
+  memset(szKey, 0, sizeof(szKey));
+  _DBGPRINTF(PSTR("GoveeHelper: CloudTask: code %d, error '%s', %d light(s), %lu ms, stack free %u\n"), iCode, pszError,
+    (pList != NULL ? pList->count : 0), (unsigned long)(millis() - uStart), (unsigned int)uxTaskGetStackHighWaterMark(NULL));
+  this->CloudEnd(uGeneration, pList, pszError);
+  m_bCloudTask = false;
+}
+
+/* Main loop: starts the request */
+void GoveeHelper::CloudLoop() {
+  if (!m_bCloudRequest || m_bCloudTask || m_bShutdown) return;
+  this->Lock();
+  m_bCloudRequest = false;
+  const uint32_t uGeneration = m_uCloudGeneration;
+  this->Unlock();
+  const size_t stFree = heap_caps_get_free_size(MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL);
+  const size_t stBlock = heap_caps_get_largest_free_block(MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL);
+  const char* pszError = "";
+  if (WiFi.status() != WL_CONNECTED) pszError = "network";
+  else if (stFree < GOVEE_CLOUD_MIN_FREE || stBlock < GOVEE_CLOUD_MIN_BLOCK || global::GetFirmwareRunning()) pszError = "memory";
+  else {
+    m_bCloudTask = true;
+    if (xTaskCreatePinnedToCore(&CloudTaskCode, "TaskGoveeCloud", GOVEE_CLOUD_STACK, this, DEFAULT_TASK_PRIORITY, NULL, SYSTEM_RUNNING_CORE) == pdPASS) return;
+    m_bCloudTask = false;
+    pszError = "memory";
+  }
+  _ERRPRINTF(PSTR("GoveeHelper: CloudLoop: not started, %s (free %u, block %u)\n"), pszError, (unsigned int)stFree, (unsigned int)stBlock);
+  this->CloudEnd(uGeneration, NULL, pszError);
+}
+
 /* --- Called from other tasks -------------------------------------------------------- */
 
 void GoveeHelper::PublishFrame(const void* pRgb, size_t numLeds, byte bHorizontal, byte bVertical, byte bDirection) {
@@ -380,6 +561,7 @@ void GoveeHelper::Loop() {
   bSave = bSave && uNow - m_uChanged >= GOVEE_SAVE_DELAY_MS;
   this->Unlock();
   if (bSave) this->Save();
+  this->CloudLoop();
 
   if (m_bTaskRunning || !this->IsNeeded()) return;
   if (m_bTaskFailed && uNow - m_uTaskFailed < GOVEE_TASK_RETRY_MS) return;

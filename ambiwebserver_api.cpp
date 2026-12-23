@@ -1912,7 +1912,14 @@ static void sendGoveeLights(AsyncWebServerRequest *request) {
   for (int i = 0; i < n; i++)
     response->printf_P(PSTR("%s\n{\"ip\":\"%s\",\"id\":\"%s\",\"sku\":\"%s\",\"slot\":%d}"),
       (i == 0 ? "" : ","), aFound[i].ip, aFound[i].id, aFound[i].sku, global::m_pGoveeHelper->FindSlot(aFound[i].ip, false));
-  response->printf_P(PSTR("]}\n"));
+  /* The key itself is not in here, only whether there is one */
+  response->printf_P(PSTR("],\n\"cloud\":{\"key\":%d,\"state\":%d,\"error\":\"%s\",\"devices\":["),
+    (global::m_pGoveeHelper->HasApiKey() ? 1 : 0), (int)global::m_pGoveeHelper->GetCloudState(), global::m_pGoveeHelper->GetCloudError());
+  GoveeCloudDevice dev;
+  for (int i = 0; global::m_pGoveeHelper->GetCloudDevice(i, &dev); i++)
+    response->printf_P(PSTR("%s\n{\"id\":\"%s\",\"sku\":\"%s\",\"name\":\"%s\",\"segments\":%d}"),
+      (i == 0 ? "" : ","), dev.id, dev.sku, dev.name, dev.segments);
+  response->printf_P(PSTR("]}}\n"));
   request->send(response);
 }
 
@@ -1979,6 +1986,7 @@ void handleGoveeSearch(AsyncWebServerRequest *request) {
     return;
   }
   global::m_pGoveeHelper->StartSearch(bIp ? szIp : NULL);
+  global::m_pGoveeHelper->StartCloud(false);   /* names and segments, only with an API key */
   sendGoveeLights(request);
 }
 
@@ -1997,7 +2005,8 @@ void handleAddGoveeLight(AsyncWebServerRequest *request) {
   }
   GoveeConfig c;
   global::m_pGoveeHelper->GetConfig(iSlot, &c);
-  if (!c.ip[0]) {
+  const bool bNew = (c.ip[0] == 0);
+  if (bNew) {
     goveeDefaults(&c);
     memcpy(c.ip, szIp, sizeof(c.ip));
   }
@@ -2007,6 +2016,12 @@ void handleAddGoveeLight(AsyncWebServerRequest *request) {
     if (strcmp(aFound[i].ip, szIp) != 0 || !aFound[i].id[0]) continue;
     memcpy(c.id, aFound[i].id, sizeof(c.id));
     memcpy(c.sku, aFound[i].sku, sizeof(c.sku));
+  }
+  /* Name and segments of the Govee account, parameters of the request go first */
+  GoveeCloudDevice dev;
+  if (bNew && global::m_pGoveeHelper->FindCloudDevice(c.id, &dev)) {
+    memcpy(c.name, dev.name, sizeof(c.name));
+    goveeSuggestLayout(dev.segments, &c.layout);
   }
   if (!goveeParams(request, &c)) {
     sendGoveeError(request, "invalid value");
@@ -2043,6 +2058,30 @@ void handleDeleteGoveeLight(AsyncWebServerRequest *request) {
     return;
   }
   global::m_pGoveeHelper->DeleteConfig(iSlot);
+  sendGoveeLights(request);
+}
+
+/* /setgoveekey?key= saves the API key of the Govee account and asks for the lights, empty removes it */
+void handleSetGoveeKey(AsyncWebServerRequest *request) {
+  if (!requireAdmin(request)) return;
+  String str = (request->hasParam("key") ? request->getParam("key")->value() : String("?"));
+  str.trim();
+  if (!global::m_pGoveeHelper->SetApiKey(str.c_str(), true)) {
+    sendGoveeError(request, "invalid key");
+    return;
+  }
+  global::m_pGoveeHelper->StartCloud(true);
+  sendGoveeLights(request);
+}
+
+/* /goveecloud asks the Govee account again, then /getgoveelights is polled until "state" is not 1 */
+void handleGoveeCloud(AsyncWebServerRequest *request) {
+  if (!requireAdmin(request)) return;
+  if (!global::m_pGoveeHelper->HasApiKey()) {
+    sendGoveeError(request, "no key");
+    return;
+  }
+  global::m_pGoveeHelper->StartCloud(true);
   sendGoveeLights(request);
 }
 #endif

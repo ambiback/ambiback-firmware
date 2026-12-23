@@ -215,6 +215,8 @@ AmbiBack.Controller/
 ├── huehelper.h/cpp             # Philips Hue integration (optional)
 ├── goveehelper.h/cpp           # Govee lights: task, settings, search (optional)
 ├── goveelight.h                # Start, stream and stop of one Govee light (no Arduino dependencies)
+├── goveecloud.h               # Names and segments from the Govee account (no Arduino dependencies)
+├── jsonreader.h               # Reads JSON byte by byte, for long answers (Hue, Govee)
 ├── goveeprotocol.h             # Packets of the Govee LAN API, settings of a light (no Arduino dependencies)
 ├── lampmap.h                   # LED strip colors -> lamp segments, for Govee and further lamp types
 ├── dreamscreen.h/cpp           # DreamScreen protocol (optional)
@@ -399,7 +401,7 @@ WiFi events handled in `handleWiFiEvents()` function:
 3. **Ambient**: Preset (0–12), speed (1–10), intensity (1–100)
 4. **Camera**: Resolution, exposure, color thresholds, points
 5. **Hue**: Bridge IP, user, light mappings
-   **Govee**: `GvSupport`, `GvFps`, `GvLight0`..`GvLight3` (one string per light, `goveeConfigWrite`)
+   **Govee**: `GvSupport`, `GvFps`, `GvLight0`..`GvLight3` (one string per light, `goveeConfigWrite`), `GvApiKey`
 6. **DreamScreen**: Group, emulation settings
 7. **System**: Device name, ID, debug settings
 
@@ -532,8 +534,12 @@ Colors for Govee lights over the LAN API (UDP). "LAN Control" must be switched o
   - `/getparamatersasjson`: `goveesupportenabled` (the key is only there when the firmware supports Govee), `goveefps`, `goveemaxlights`, `goveemaxsegments`. `/getstatusasjson`: `goveeenabled`, `goveelights` (switched on), `goveerunning`.
   - `/setparam`: `setgoveesupport` (0/1), `setgoveefps` (5-30)
   - `/getgoveelights`: `{"lights":[{"slot","ip","id","sku","name","enabled","mode","brightness","top","right","bottom","left","direction","state","answered","fps"}],"search":0..2,"found":[{"ip","id","sku","slot"}]}`. `state`: off, starting, running, stopping. `answered` 0 while running: LAN Control is probably off. `search`: 0 none yet, 1 running, 2 done. `slot` of a found light is -1 when it is not in use yet.
+  - `/setgoveekey?key=` saves the API key of the Govee account and asks for its lights, an empty key removes it. `/goveecloud` asks again. Both need the device key when claimed. Then poll `/getgoveelights` until `cloud.state` is not 1.
+  - `/getgoveelights` also has `"cloud":{"key":0/1,"state":0..3,"error":"","devices":[{"id","sku","name","segments"}]}`. `state`: 0 not asked, 1 running, 2 done, 3 failed. `error`: `key` (refused), `limit` (too many requests), `network`, `memory`, `answer`. Compare ids without separators and case. A device that is in this list but not in `found` probably has LAN Control switched off. `segments` 0: unknown or one color only.
   - `/goveesearch` or `/goveesearch?ip=` starts a search (3 s), then poll `/getgoveelights`
   - `/addgoveelight?ip=`, `/setgoveelight?slot=`, both with any of `enabled` 0/1, `mode` 0/1, `brightness` 1-100, `top`, `right`, `bottom`, `left` (segments per side, sum 1-128), `direction` 1-8 (like the LED setup), `name`; `/deletegoveelight?slot=`. All answer like `/getgoveelights`. Search, add and delete need the device key once the device is claimed.
+- **Govee account** (optional, `goveecloud.h`): the LAN API knows only model and id. With the user's API key (Govee Home app, "Apply for API Key") the controller asks `openapi.api.govee.com` for names and segments: after the key is set, with `/goveesearch` (at most once a minute) and with `/goveecloud`. Without a key nothing is sent to Govee, and colors always go over the LAN. The certificate is checked (Amazon Root CA 1 in `goveecloud.h`): if Govee changes its root, `error` is `network`. The key is stored unencrypted in the flash and never given out or logged. New lights get name and layout from the answer, saved lights only a missing name: the number of segments of Govee is not always the real one (H619A).
+  The request runs in `TaskGoveeCloud` (10 KB stack) and needs about 45 KB more for TLS, so it only starts with 75 KB of free internal memory. A camera device usually has that only while the camera is off: `error` is `memory` then. The list is kept in memory only, after a restart it is asked again with the next search.
 - Host test: `tests/govee_test.cpp`. Without hardware: `tools/fake_lamps.py` in ambiback-mobile simulates a light.
 - **Further lamp types** (WLED, LIFX, ...): reuse `LampFrame`/`LampLayout` and `GoveePublishFrame` as the source of colors.
 
