@@ -7,6 +7,7 @@
  *   /getwifilog?start=2   also listen to the channel (promiscuous mode, costs some CPU time)
  *   /getwifilog?stop=1
  *   /getwifilog?last=600  the last 600 records as CSV (default 300)
+ *   /getwifilog?crash=1   place of the last crash, kept over the restart but not without power
  */
 #ifndef WIFILOG_H
 #define WIFILOG_H

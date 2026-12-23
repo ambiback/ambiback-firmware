@@ -37,12 +37,41 @@ struct wifilogrow {
   uint16_t dropped;     /* frames left out by the pacing */
   uint16_t reconnects;
   uint16_t freeKb;      /* internal memory */
-  int16_t temp;         /* chip, not calibrated */
+  int16_t temp;         /* chip; 53 on the ESP32 means that the sensor gave no value */
+  uint8_t mac[6];       /* sender of the strongest foreign frame */
+  uint16_t strong;      /* foreign frames stronger than WIFILOG_STRONG_DBM */
 };
+#define WIFILOG_STRONG_DBM -55
+
+/* Where the last crash happened, kept over the restart in the RTC memory */
+#define WIFILOG_CRASH_MAGIC 0x57434C31
+struct wifilogcrash {
+  uint32_t magic;
+  uint32_t pc;
+  uint32_t uptimeS;
+  uint32_t len;
+  uint32_t bt[24];
+  char szReason[40];
+};
+RTC_NOINIT_ATTR static wifilogcrash s_crash;
+
+static void wifiLogPanic(arduino_panic_info_t* pInfo, void*) {
+  s_crash.magic = 0;
+  s_crash.pc = (uint32_t)pInfo->pc;
+  s_crash.uptimeS = (uint32_t)(esp_timer_get_time() / 1000000);
+  uint32_t n = pInfo->backtrace_len;
+  if (n > 24) n = 24;
+  for (uint32_t i = 0; i < n; i++) s_crash.bt[i] = pInfo->backtrace[i];
+  s_crash.len = n;
+  uint32_t c = 0;
+  for (; pInfo->reason != NULL && pInfo->reason[c] != 0 && c < sizeof(s_crash.szReason) - 1; c++) s_crash.szReason[c] = pInfo->reason[c];
+  s_crash.szReason[c] = 0;
+  s_crash.magic = WIFILOG_CRASH_MAGIC;
+}
 
 /* Counted up by the WiFi task and the event task, the main loop takes the differences */
 struct wifilogcounters {
-  uint32_t txOk, txFail, rxAp, rxApRetry, beacons, ownNet, foreign, foreignRetry, foreignBytes, noiseCount, disconnects;
+  uint32_t txOk, txFail, rxAp, rxApRetry, beacons, ownNet, foreign, foreignRetry, foreignBytes, noiseCount, disconnects, strong;
   int32_t noiseSum;
 };
 static volatile wifilogcounters s_cnt = {};
@@ -50,6 +79,7 @@ static volatile int s_iForeignRssi = -128;
 static volatile uint8_t s_nReason = 0;
 static uint8_t s_bssid[6] = {};
 static uint8_t s_mac[6] = {};
+static uint8_t s_macForeign[6] = {};      /* may mix two senders when a frame arrives while it is read */
 
 static wifilogrow* s_pRows = NULL;            /* PSRAM, never freed: a web request may read it */
 static volatile uint32_t s_nRows = 0;         /* written since the start of the recording */
@@ -87,7 +117,11 @@ static void wifiLogRx(void* buf, wifi_promiscuous_pkt_type_t type) {
     s_cnt.foreign = s_cnt.foreign + 1;
     if (bRetry) s_cnt.foreignRetry = s_cnt.foreignRetry + 1;
     s_cnt.foreignBytes = s_cnt.foreignBytes + p->rx_ctrl.sig_len;
-    if (p->rx_ctrl.rssi > s_iForeignRssi) s_iForeignRssi = p->rx_ctrl.rssi;
+    if (p->rx_ctrl.rssi > WIFILOG_STRONG_DBM) s_cnt.strong = s_cnt.strong + 1;
+    if (p->rx_ctrl.rssi > s_iForeignRssi) {
+      s_iForeignRssi = p->rx_ctrl.rssi;
+      memcpy(s_macForeign, h + 10, sizeof(s_macForeign));
+    }
   }
 }
 
@@ -128,6 +162,11 @@ void WifiLog_Loop() {
   static uint32_t s_tLast = 0;
   static wifilogcounters s_prev = {};
   static relaypacestats s_prevPace = {};
+  static bool s_bPanicHandler = false;
+  if (!s_bPanicHandler) {
+    s_bPanicHandler = true;
+    set_arduino_panic_handler(&wifiLogPanic, NULL);
+  }
   if (s_iWanted != s_iMode) wifiLogSet(s_iWanted);
   if (s_iMode == 0) return;
   const uint32_t tNow = (uint32_t)(esp_timer_get_time() / 1000);
@@ -137,7 +176,7 @@ void WifiLog_Loop() {
   wifilogcounters c;
   c.txOk = s_cnt.txOk; c.txFail = s_cnt.txFail; c.rxAp = s_cnt.rxAp; c.rxApRetry = s_cnt.rxApRetry;
   c.beacons = s_cnt.beacons; c.ownNet = s_cnt.ownNet; c.foreign = s_cnt.foreign; c.foreignRetry = s_cnt.foreignRetry;
-  c.foreignBytes = s_cnt.foreignBytes; c.noiseCount = s_cnt.noiseCount; c.noiseSum = s_cnt.noiseSum; c.disconnects = s_cnt.disconnects;
+  c.foreignBytes = s_cnt.foreignBytes; c.noiseCount = s_cnt.noiseCount; c.noiseSum = s_cnt.noiseSum; c.disconnects = s_cnt.disconnects; c.strong = s_cnt.strong;
   relaypacestats pace;
   RelayPace_GetStats(&pace);
 
@@ -155,6 +194,8 @@ void WifiLog_Loop() {
   const uint32_t nNoise = c.noiseCount - s_prev.noiseCount;
   row.noise = (int8_t)(nNoise > 0 ? (c.noiseSum - s_prev.noiseSum) / (int32_t)nNoise : 0);
   const int iForeign = s_iForeignRssi;
+  if (iForeign != -128) memcpy(row.mac, s_macForeign, sizeof(row.mac));
+  row.strong = cap16(c.strong - s_prev.strong);
   s_iForeignRssi = -128;
   row.foreignRssi = (int8_t)(iForeign == -128 ? 0 : iForeign);
   row.disconnects = (uint8_t)(c.disconnects - s_prev.disconnects);
@@ -181,16 +222,30 @@ void WifiLog_Loop() {
 
 static size_t wifiLogLine(uint32_t nIdx, char* psz, size_t stMax) {
   const wifilogrow r = s_pRows[nIdx % WIFILOG_ROWS];
-  const int i = snprintf(psz, stMax, "%lu.%lu,%u,%u,%u,%u,%u,%u,%u,%u,%lu,%d,%d,%d,%u,%u,%u,%d,%u,%u,%u,%u,%u,%d\n",
+  const int i = snprintf(psz, stMax, "%lu.%lu,%u,%u,%u,%u,%u,%u,%u,%u,%lu,%d,%d,%d,%u,%u,%u,%d,%u,%u,%u,%u,%u,%d,%02x:%02x:%02x:%02x:%02x:%02x,%u\n",
     (unsigned long)(r.tMs / 1000), (unsigned long)(r.tMs % 1000 / 100), r.txOk, r.txFail, r.rxAp, r.rxApRetry, r.beacons, r.ownNet,
     r.foreign, r.foreignRetry, (unsigned long)r.foreignBytes, r.foreignRssi, r.noise, r.rssi, r.channel, r.disconnects, r.reason,
-    r.rttMs, r.timeouts, r.inFps, r.dropped, r.reconnects, r.freeKb, r.temp);
+    r.rttMs, r.timeouts, r.inFps, r.dropped, r.reconnects, r.freeKb, r.temp,
+    r.mac[0], r.mac[1], r.mac[2], r.mac[3], r.mac[4], r.mac[5], r.strong);
   return (i > 0 && (size_t)i < stMax ? (size_t)i : 0);
 }
 
 void handleGetWifiLog(AsyncWebServerRequest *request) {
   if (request->hasParam("start")) s_iWanted = (request->getParam("start")->value().toInt() == 2 ? 2 : 1);
   if (request->hasParam("stop")) s_iWanted = 0;
+  if (request->hasParam("crash")) {
+    if (s_crash.magic != WIFILOG_CRASH_MAGIC || s_crash.len > 24) {
+      request->send(200, "text/plain", "none\n");
+      return;
+    }
+    char szCrash[400];
+    s_crash.szReason[sizeof(s_crash.szReason) - 1] = 0;
+    int i = snprintf(szCrash, sizeof(szCrash), "%s after %lu s, pc 0x%08lx, backtrace", s_crash.szReason, (unsigned long)s_crash.uptimeS, (unsigned long)s_crash.pc);
+    for (uint32_t n = 0; n < s_crash.len && i > 0 && i < (int)sizeof(szCrash) - 12; n++)
+      i += snprintf(szCrash + i, sizeof(szCrash) - i, " 0x%08lx", (unsigned long)s_crash.bt[n]);
+    request->send(200, "text/plain", szCrash);
+    return;
+  }
   if (request->hasParam("start") || request->hasParam("stop") || s_pRows == NULL) {
     char sz[160];
     snprintf(sz, sizeof(sz), "{\"wanted\":%d,\"mode\":%d,\"rows\":%lu,\"psram\":%d,\"errtx\":%d,\"errlisten\":%d}\n",
@@ -207,14 +262,14 @@ void handleGetWifiLog(AsyncWebServerRequest *request) {
   request->send(request->beginChunkedResponse("text/csv", [nEnd, nNext, bHead](uint8_t* pBuf, size_t stMax, size_t stIndex) mutable -> size_t {
     size_t stLen = 0;
     if (bHead) {
-      static const char szHead[] = "t,txok,txfail,rxap,rxapretry,beacons,ownnet,foreign,foreignretry,foreignbytes,foreignrssi,noise,rssi,channel,disconnects,reason,rtt,timeouts,infps,dropped,reconnects,freekb,temp\n";
+      static const char szHead[] = "t,txok,txfail,rxap,rxapretry,beacons,ownnet,foreign,foreignretry,foreignbytes,foreignrssi,noise,rssi,channel,disconnects,reason,rtt,timeouts,infps,dropped,reconnects,freekb,temp,foreignmac,strong\n";
       if (stMax < sizeof(szHead)) return RESPONSE_TRY_AGAIN;
       memcpy(pBuf, szHead, sizeof(szHead) - 1);
       stLen = sizeof(szHead) - 1;
       bHead = false;
     }
     while (nNext < nEnd) {
-      char sz[200];
+      char sz[240];
       const size_t st = wifiLogLine(nNext, sz, sizeof(sz));
       if (stLen + st > stMax) return (stLen > 0 ? stLen : RESPONSE_TRY_AGAIN);
       memcpy(pBuf + stLen, sz, st);
