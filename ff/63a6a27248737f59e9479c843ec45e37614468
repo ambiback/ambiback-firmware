@@ -1,0 +1,69 @@
+tests/govee_test.cpp
+  s_8c11a9493c76b3::t_bdd824f4319bd7 22,51,59,93,139,232,330-345
+  s_8c11a9493c76b3::t_f33f550edac4a0 196-213,237-328,346,361,364,368-369,371,374,376,379
+  s_8c11a9493c76b3::t_8762fa1c712e19 230
+  s_8c11a9493c76b3::t_84c7dbd96e2683 1-21,23-50,52-58,60-92,94-138,140-195,214-229,231,233-236,329,347-360,362-363,365-367,370,372-373,375,377-378,380-392
+global.cpp
+  s_8c11a9493c76b3::t_c39a60db981c72 249-251,534-537
+  s_8c11a9493c76b3::t_d1ff707cca6aaa 538
+AmbiBack.Controller.ino
+  s_8c11a9493c76b3::t_c39a60db981c72 763-766
+ambiwebserver.cpp
+  s_8c11a9493c76b3::t_3f43292d8bd09b 383-389
+ambiwebserver_api.cpp
+  s_8c11a9493c76b3::t_3f43292d8bd09b 1444-1464,1768-1773,1863-1875,1888-2048
+  s_8c11a9493c76b3::t_d653c15e7cddca 2049
+README.md
+  s_8c11a9493c76b3::t_5d1cbe7f8e89f6 72-75,84
+globalincludes.h
+  s_8c11a9493c76b3::t_3f43292d8bd09b 415
+  s_8c11a9493c76b3::t_c39a60db981c72 445,481,516,621,661,704,744,781,825,848,877
+debughelper.cpp
+  s_8c11a9493c76b3::t_c39a60db981c72 115-117
+ambiwebserver_handlers.h
+  s_8c11a9493c76b3::t_3f43292d8bd09b 46-52
+ledhelper.cpp
+  s_8c11a9493c76b3::t_c39a60db981c72 1081-1083,1253-1259,1266-1270,2021,2028-2030
+AGENTS.md
+  s_8c11a9493c76b3::t_5d1cbe7f8e89f6 192,216-219,254,402,523-538
+  s_8c11a9493c76b3::t_f033fdd74c4280 539
+goveehelper.h
+  s_8c11a9493c76b3::t_c39a60db981c72 39-40,61-62
+  s_8c11a9493c76b3::t_feea26032d3027 1-38,41-60,63-106
+goveeprotocol.h
+  s_8c11a9493c76b3::t_9c595cf4841cdd 248,250-253
+  s_8c11a9493c76b3::t_49c89166e8d695 1-247,249,254-318
+goveelight.h
+  s_8c11a9493c76b3::t_bdd824f4319bd7 56
+  s_8c11a9493c76b3::t_f33f550edac4a0 19,61,70-166,173,190,193-194,210
+  s_8c11a9493c76b3::t_d840a28ef4591a 1-18,20-55,57-60,62-69,167-172,174-189,191-192,195-209,211-220
+eepromhelper.cpp
+  s_8c11a9493c76b3::t_c39a60db981c72 615-626,688-691
+goveehelper.cpp
+  s_8c11a9493c76b3::t_c39a60db981c72 70-75,130,323
+  s_8c11a9493c76b3::t_feea26032d3027 1-69,76-129,131-322,324-398
+lampmap.h
+  s_8c11a9493c76b3::t_49c89166e8d695 1-135
+README.de.md
+  s_8c11a9493c76b3::t_5d1cbe7f8e89f6 72-75,84
+global.h
+  s_8c11a9493c76b3::t_c39a60db981c72 12-14,976-978
+ledhelper.h
+  s_8c11a9493c76b3::t_c39a60db981c72 75-77
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ff63a6a27248737f59e9479c843ec45e37614468",
+  "prompts": {},
+  "sessions": {
+    "s_8c11a9493c76b3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b062a2f8-b720-486c-8cd4-099a582d0e86",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Andre Lorbach <1675286+alorbach@users.noreply.github.com>"
+    }
+  }
+}
