@@ -176,3 +176,5 @@ Three failures of the same camera controller were measured, 45, less than 27 and
 - Signal of the camera -43 to -50 dBm. The cause is still open: the camera's WiFi driver or how it gets on with this access point. Next test: the camera on another access point.
 
 New option `relaywifireconnect`, off by default: see `linkwatch.h`. It repairs the link, it does not remove the cause.
+
+First runs on the camera, with a pause of 2 minutes between two attempts: 4 failures in about 70 minutes, each ended by the device itself. Three lasted 40 to 50 s. Once the new connection failed again after about 20 s, and because of the pause that took 1 min 45 s. So the first pause is now 30 s.

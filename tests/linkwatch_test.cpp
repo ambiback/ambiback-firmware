@@ -28,21 +28,24 @@ int main() {
   { LinkWatch w; uint32_t t = 0; run(w, t, MIN, 1, 10);
     check(run(w, t, 60 * MIN, 0, 10) == 0, "receiver off, gateway answers: nothing"); }
   { LinkWatch w; uint32_t t = 0, f = 0; run(w, t, MIN, 1, 10);
-    int n = run(w, t, 100000, 3, 1, &f); check(n == 1 && f < 45000, "link bad: one new connection within 45 s"); 
+    int n = run(w, t, 45000, 3, 1, &f); check(n == 1 && f < 45000, "link bad: one new connection within 45 s"); 
     run(w, t, 20 * MIN, 1, 10); f = 0;
-    n = run(w, t, 100000, 3, 1, &f); check(n == 1 && f < 45000, "bad again later: at once"); }
+    n = run(w, t, 45000, 3, 1, &f); check(n == 1 && f < 45000, "bad again later: at once"); }
   { LinkWatch w; uint32_t t = 0; run(w, t, MIN, 1, 10);
-    int n = run(w, t, 60 * MIN, 0, 0); check(n >= 3 && n <= 6, "never gets better: pauses get longer"); 
+    int n = run(w, t, 60 * MIN, 0, 0); check(n >= 5 && n <= 8, "never gets better: pauses get longer"); 
     printf("     %d new connections in 60 minutes\n", n); }
+  { LinkWatch w; uint32_t t = 0, f = 0; run(w, t, MIN, 1, 10); run(w, t, 40000, 0, 0);
+    run(w, t, 20000, 1, 10);
+    int n = run(w, t, 60000, 0, 0, &f); check(n == 1 && f < 50000, "bad again 20 s after a new connection: next one within 50 s"); }
   { LinkWatch w; uint32_t t = 0; run(w, t, 5 * MIN, 1, 0);
     check(run(w, t, 60 * MIN, 0, 0) == 0, "gateway never answers pings: nothing"); }
   {
-    LinkWatch v; uint32_t t = 0; check(run(v, t, 100000, 0, 2) == 1, "bad from the start, gateway seen in the probe: new connection"); }
+    LinkWatch v; uint32_t t = 0; check(run(v, t, 45000, 0, 2) == 1, "bad from the start, gateway seen in the probe: new connection"); }
   { LinkWatch w; uint32_t t = 0; run(w, t, MIN, 1, 10);
     for (int i = 0; i < 9; i++) w.OnPing(false, t += 1000);
     check(run(w, t, 5 * MIN, 1, 0) == 0, "short gap of 9 pings: nothing"); }
   { LinkWatch w; uint32_t t = 0xFFFFFFFFu - 30000; run(w, t, 20000, 1, 10);
-    check(run(w, t, 100000, 0, 0) == 1, "clock wraps around: still works"); }
+    check(run(w, t, 45000, 0, 0) == 1, "clock wraps around: still works"); }
   { LinkWatch w; uint32_t t = 0; run(w, t, MIN, 1, 10); bool b = false;
     for (int i = 0; i < 40 && !b; i++) b = w.OnPing(false, t += 1000);
     for (int i = 0; i < 15; i++) w.OnPing(true, t += 500);
