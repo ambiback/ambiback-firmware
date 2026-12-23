@@ -380,6 +380,15 @@ void AmbiWebServer::InitServer() {
   pWebServer->on(PSTR("/getparamatersasjson"), HTTP_GET, &handleGetParametersAsJson);               // Get all the Parameters as JSON String
   pWebServer->on(PSTR("/getdiagasjson"), HTTP_GET, &handleGetDiagAsJson);                           // Memory, WiFi power save and run time of each task
   pWebServer->on(PSTR("/getstatusasjson"), HTTP_GET, &handleGetStatusAsJson);                       // Get all the Status vars as JSON String
+# if defined(ENABLE_GOVEE)
+  pWebServer->on(PSTR("/getgoveelights"), HTTP_GET, &handleGetGoveeLights);                         // Govee lights and search result
+  pWebServer->on(PSTR("/goveesearch"), HTTP_GET, &handleGoveeSearch);
+  pWebServer->on(PSTR("/addgoveelight"), HTTP_GET, &handleAddGoveeLight);
+  pWebServer->on(PSTR("/setgoveelight"), HTTP_GET, &handleSetGoveeLight);
+  pWebServer->on(PSTR("/deletegoveelight"), HTTP_GET, &handleDeleteGoveeLight);
+  pWebServer->on(PSTR("/setgoveekey"), HTTP_GET, &handleSetGoveeKey);                                  // API key of the Govee account
+  pWebServer->on(PSTR("/goveecloud"), HTTP_GET, &handleGoveeCloud);                                    // names and segments from the account
+# endif
 # if defined(ENABLE_WIFI_AP)
   pWebServer->on(PSTR("/getprovisioningasjson"), HTTP_GET, &handleGetProvisioningAsJson);           // Get provisioning state as JSON String
 # endif

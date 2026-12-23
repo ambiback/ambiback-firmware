@@ -412,6 +412,7 @@ WTFNESS NOT TESTED
 # define ENABLE_CAM         // Enable CAM Module
 # define DISABLE_BLUETOOTH  // Disable Bluetooth for memory release
 # define ENABLE_HUE         // Enable HUE Support for Wroover CAM Module
+# define ENABLE_GOVEE       // Enable Govee lights (LAN API)
 
 # define PWRLED_PIN 33
 # define PWRLED_PIN_ON LOW
@@ -441,6 +442,7 @@ WTFNESS NOT TESTED
       // Product features
 # define ENABLE_CAM         // Enable CAM Module
 # define ENABLE_SERIAL_INPUT// Enable Serial INPUT commands
+# define ENABLE_GOVEE       // Enable Govee lights (LAN API)
 # define DISABLE_BLUETOOTH  // Disable Bluetooth for memory release
 
 # define PWRLED_PIN -1      // NOT KNOWN
@@ -476,6 +478,7 @@ WTFNESS NOT TESTED
 # define ENABLE_CAM         // Enable CAM Support
 # define ENABLE_MIC         // Enable MIC Support
 # define ENABLE_SERIAL_INPUT// Enable Serial INPUT commands
+# define ENABLE_GOVEE       // Enable Govee lights (LAN API)
 # define DISABLE_BLUETOOTH  // Disable Bluetooth for memory release
 
 # define PWRLED_PIN -1      // NOT KNOWN
@@ -510,6 +513,7 @@ WTFNESS NOT TESTED
 # define ENABLE_VIDEO       // Enable VIDEO Mode (LED Controller)
 # define ENABLE_CAM         // Enable CAM Module
 # define ENABLE_SERIAL_INPUT// Enable Serial INPUT commands
+# define ENABLE_GOVEE       // Enable Govee lights (LAN API)
 # define DISABLE_BLUETOOTH  // Disable Bluetooth for memory release
 
 # define PWRLED_PIN_OFF LOW
@@ -614,6 +618,7 @@ WTFNESS NOT TESTED
       // Product features
 # define ENABLE_CAM         // Enable CAM Module
 # define ENABLE_SERIAL_INPUT    /* Enable Serial INPUT commands */
+# define ENABLE_GOVEE       // Enable Govee lights (LAN API)
 # undef MAX_SERIAL_RATE 
 # define MAX_SERIAL_RATE 1500000/* Use different MAX SERIAL RATE */
 # define ENABLE_DBLRBT_WPS  // Enable double reboot WPS mode, needed of no BUTTON is connected!
@@ -653,6 +658,7 @@ WTFNESS NOT TESTED
       // Product features
 # define ENABLE_CAM         // Enable CAM Module
 # define ENABLE_SERIAL_INPUT    /* Enable Serial INPUT commands */
+# define ENABLE_GOVEE       // Enable Govee lights (LAN API)
 #     undef MAX_SERIAL_RATE 
 # define MAX_SERIAL_RATE 1500000/* Use different MAX SERIAL RATE */
 //# define ENABLE_DBLRBT_WPS  // Enable double reboot WPS mode, needed of no BUTTON is connected!
@@ -695,6 +701,7 @@ WTFNESS NOT TESTED
 # define ENABLE_CAM         // Enable CAM Module
 # define ENABLE_HUE         // Enable HUE Support
 # define ENABLE_SERIAL_INPUT    /* Enable Serial INPUT commands */
+# define ENABLE_GOVEE       // Enable Govee lights (LAN API)
 # define ENABLE_DBLRBT_WPS  // Enable double reboot WPS mode, needed of no BUTTON is connected!
 # define DISABLE_BLUETOOTH  // Disable Bluetooth for memory release
 
@@ -734,6 +741,7 @@ WTFNESS NOT TESTED
 # define ENABLE_TCP         /* Enable TCP Service  */
 # define DISABLE_BLUETOOTH  /* Disable Bluetooth for memory release */
 # define ENABLE_SERIAL_INPUT    /* Enable Serial INPUT commands */
+# define ENABLE_GOVEE       // Enable Govee lights (LAN API)
 #undef MAX_SERIAL_RATE 
 # define MAX_SERIAL_RATE 1500000/* Use different MAX SERIAL RATE */
 # define ENABLE_HUE             /* Enable HUE Support for EPS32 */
@@ -770,6 +778,7 @@ WTFNESS NOT TESTED
 # define ENABLE_TCP         /* Enable TCP Service  */
 # define DISABLE_BLUETOOTH  /* Disable Bluetooth for memory release */
 # define ENABLE_SERIAL_INPUT/* Enable Serial INPUT commands */
+# define ENABLE_GOVEE       // Enable Govee lights (LAN API)
 # undef MAX_SERIAL_RATE 
 # define MAX_SERIAL_RATE 1500000/* Use different MAX SERIAL RATE */
 # define ENABLE_HUE         /* Enable HUE Support for EPS32 */
@@ -813,6 +822,7 @@ WTFNESS NOT TESTED
 # define LEDCTRL_PIN 13     // Use use PIN13, directly besides GND
 # define LEDCTRL_PIN_SEC -1 // - not used
 # define ENABLE_SERIAL_INPUT// Enable Serial INPUT commands
+# define ENABLE_GOVEE       // Enable Govee lights (LAN API)
 # define ENABLE_HUE         // Enable HUE Support for EPS32
 # define ENABLE_WIFI_AP         /* Enable local WIFI AP */
 # define ENABLE_WIFI_NAT        /* Enable NAT on WIFI AP */
@@ -835,6 +845,7 @@ WTFNESS NOT TESTED
 # define ENABLE_DREAMSCREEN // Enable DREAMSCREEN Support for BRIDGE
 # define ENABLE_HUE         // Enable HUE Support for EPS32
 # define ENABLE_SERIAL_INPUT// Enable Serial INPUT commands
+# define ENABLE_GOVEE       // Enable Govee lights (LAN API)
 # define DISABLE_BLUETOOTH  // Disable Bluetooth for memory release
 
 # define BTN_PIN 0 // GPIO0 - EN / FLash Button!
@@ -863,6 +874,7 @@ WTFNESS NOT TESTED
 # define ENABLE_TCP             /* Enable TCP Service  */
 # define DISABLE_BLUETOOTH  /* Disable Bluetooth for memory release */
 # define ENABLE_SERIAL_INPUT    /* Enable Serial INPUT commands */
+# define ENABLE_GOVEE       // Enable Govee lights (LAN API)
 # undef MAX_SERIAL_RATE 
 # define MAX_SERIAL_RATE 1500000/* Use different MAX SERIAL RATE */
 # define ENABLE_DREAMSCREEN     /* Enable DREAMSCREEN Support own PCB! */

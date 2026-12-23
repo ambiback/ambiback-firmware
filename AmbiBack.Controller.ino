@@ -760,6 +760,10 @@ beginLoop:
     webServer.handleClient();
   }
 /* --- --- --- */
+#if defined(ENABLE_GOVEE)
+  global::m_pGoveeHelper->Loop();
+#endif
+/* --- --- --- */
 /* --- Check for StartWps here! --- */
   if(global::GetShouldStartWps()) {
     _DBGPRINTF(PSTR("loop: shouldStartWps ENABLED, peforming WPS Mode in next loop\n"));

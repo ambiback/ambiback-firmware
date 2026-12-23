@@ -1441,6 +1441,27 @@ void handleSetParameter(AsyncWebServerRequest *request) {
            global::SetCamHighQuality((byte)iNew);
           strResult = PSTR("Changed CamHighQuality to " + strValue);
   #endif
+  #if defined(ENABLE_GOVEE)
+        } else if (strParam.equals("setgoveesupport")) {
+          if (strValue.equals("0") || strValue.equals("1")) {
+            global::m_pGoveeHelper->SetSupport((byte)strValue.toInt(), true);
+            strResult = PSTR("Successfully set new value ") + strValue;
+            /* A fixed ambient color is not sent again by itself */
+            if (strValue.equals("1") && global::GetAmbientPreset() == 0 && global::m_pLedHelper->GetLedMode() == LED_MODE_AMBIENT) {
+              global::m_pLedHelper->SetAmbientColor(0, global::m_pLedHelper->GetStoredAmbientRed(), global::m_pLedHelper->GetStoredAmbientGreen(), global::m_pLedHelper->GetStoredAmbientBlue());
+            }
+          } else {
+            strResult = PSTR("ERROR, invalid value");
+          }
+        } else if (strParam.equals("setgoveefps")) {
+          int iNew = strValue.toInt();
+          if (iNew >= GOVEE_FPS_MIN && iNew <= GOVEE_FPS_MAX) {
+            global::m_pGoveeHelper->SetFps((byte)iNew, true);
+            strResult = PSTR("Successfully set new value ") + strValue;
+          } else {
+            strResult = PSTR("ERROR, invalid value");
+          }
+  #endif
   #if defined(ENABLE_HUE)
         } else if (strParam.equals("sethuebridgeip")) {
           global::SetHueBridgeIP((char*) strValue.c_str());
@@ -1744,6 +1765,12 @@ void handleGetParametersAsJson(AsyncWebServerRequest *request){
   response->printf_P(PSTR("\t \"huehandshaketimeout\": \"%d\",\n"), global::GetHandshakeTimeout()); 
   response->printf_P(PSTR("\t \"huepreset\": \"%d\",\n"), global::GetHuePreset()); 
 #endif     
+#if defined(ENABLE_GOVEE)
+  response->printf_P(PSTR("\t \"goveesupportenabled\": \"%d\",\n"), global::m_pGoveeHelper->GetSupport());
+  response->printf_P(PSTR("\t \"goveefps\": \"%d\",\n"), global::m_pGoveeHelper->GetFps());
+  response->printf_P(PSTR("\t \"goveemaxlights\": \"%d\",\n"), GOVEE_MAX_LIGHTS);
+  response->printf_P(PSTR("\t \"goveemaxsegments\": \"%d\",\n"), GOVEE_MAX_SEGMENTS);
+#endif
 #if defined(ENABLE_DREAMSCREEN)
   response->printf_P(PSTR("\t \"dreamscreensupport\": \"%d\",\n"), global::GetDreamScreenSupport()); 
   response->printf_P(PSTR("\t \"dreamscreenemulation\": \"%d\",\n"), global::GetDreamScreenEmulation()); 
@@ -1833,6 +1860,19 @@ void handleGetStatusAsJson(AsyncWebServerRequest *request){
   response->printf_P(PSTR("\t\"huestatus\": \"%s\",\n"), (global::m_pHueHelper->GetHueDtlsPrepared() == true ? (global::m_pHueHelper->GetHueDtlsConnected() ? "connected" : "prepared") : "disconnected")); 
   response->printf_P(PSTR("\t\"hueerror\": \"%s\",\n"), global::m_pHueHelper->GetHueLastError());
 #endif
+#if defined(ENABLE_GOVEE)
+  int iGoveeLights = 0, iGoveeRunning = 0;
+  for (int i = 0; i < GOVEE_MAX_LIGHTS; i++) {
+    GoveeConfig cfg;
+    global::m_pGoveeHelper->GetConfig(i, &cfg);
+    if (!cfg.ip[0] || !cfg.enabled) continue;
+    iGoveeLights++;
+    if (global::m_pGoveeHelper->GetRuntime(i).state == GOVEE_STREAM) iGoveeRunning++;
+  }
+  response->printf_P(PSTR("\t\"goveeenabled\": \"%d\",\n"), global::m_pGoveeHelper->GetSupport());
+  response->printf_P(PSTR("\t\"goveelights\": \"%d\",\n"), iGoveeLights);
+  response->printf_P(PSTR("\t\"goveerunning\": \"%d\",\n"), iGoveeRunning);
+#endif
 #if defined(ENABLE_DREAMSCREEN)
   response->printf_P(PSTR("\t\"dreamscreenstatus\": \"%s\",\n"), (global::m_pDreamScreen->GetConnected() == true ? "connected" : "disconnected") ); 
   response->printf_P(PSTR("\t\"dreamscreenfps\": \"%d\",\n"), global::m_pDreamScreen->GetCurrentFps());
@@ -1844,6 +1884,207 @@ void handleGetStatusAsJson(AsyncWebServerRequest *request){
   //send the response last
   request->send(response);
 }
+
+#if defined(ENABLE_GOVEE)
+/* Govee lights. All of these answer with the same JSON: the lights in use and the search.
+   A search runs in the background, /getgoveelights is polled until "search" is not 1. */
+static void sendGoveeLights(AsyncWebServerRequest *request) {
+  static const char* const aState[] = { "off", "starting", "starting", "running", "stopping" };
+  AsyncResponseStream *response = request->beginResponseStream(APP_JSON);
+  ADD_CORS_HEADER(response);
+  response->printf_P(PSTR("{\"lights\":["));
+  bool bFirst = true;
+  for (int i = 0; i < GOVEE_MAX_LIGHTS; i++) {
+    GoveeConfig c;
+    global::m_pGoveeHelper->GetConfig(i, &c);
+    if (!c.ip[0]) continue;
+    const GoveeRuntime r = global::m_pGoveeHelper->GetRuntime(i);
+    response->printf_P(PSTR("%s\n{\"slot\":%d,\"ip\":\"%s\",\"id\":\"%s\",\"sku\":\"%s\",\"name\":\"%s\",\"enabled\":%d,\"mode\":%d,\"brightness\":%d,"),
+      (bFirst ? "" : ","), i, c.ip, c.id, c.sku, c.name, c.enabled, c.mode, c.brightness);
+    response->printf_P(PSTR("\"top\":%d,\"right\":%d,\"bottom\":%d,\"left\":%d,\"direction\":%d,\"state\":\"%s\",\"answered\":%d,\"fps\":%d}"),
+      c.layout.side[LAMP_TOP], c.layout.side[LAMP_RIGHT], c.layout.side[LAMP_BOTTOM], c.layout.side[LAMP_LEFT], c.layout.direction,
+      aState[r.state <= GOVEE_STOP ? r.state : 0], (r.answered ? 1 : 0), r.fps);
+    bFirst = false;
+  }
+  response->printf_P(PSTR("],\n\"search\":%d,\"found\":["), (int)global::m_pGoveeHelper->GetSearchState());
+  GoveeFound aFound[GOVEE_MAX_FOUND];
+  const int n = global::m_pGoveeHelper->GetFound(aFound, GOVEE_MAX_FOUND);
+  for (int i = 0; i < n; i++)
+    response->printf_P(PSTR("%s\n{\"ip\":\"%s\",\"id\":\"%s\",\"sku\":\"%s\",\"slot\":%d}"),
+      (i == 0 ? "" : ","), aFound[i].ip, aFound[i].id, aFound[i].sku, global::m_pGoveeHelper->FindSlot(aFound[i].ip, false));
+  /* The key itself is not in here, only whether there is one */
+  response->printf_P(PSTR("],\n\"cloud\":{\"key\":%d,\"state\":%d,\"error\":\"%s\",\"devices\":["),
+    (global::m_pGoveeHelper->HasApiKey() ? 1 : 0), (int)global::m_pGoveeHelper->GetCloudState(), global::m_pGoveeHelper->GetCloudError());
+  GoveeCloudDevice dev;
+  for (int i = 0; global::m_pGoveeHelper->GetCloudDevice(i, &dev); i++)
+    response->printf_P(PSTR("%s\n{\"id\":\"%s\",\"sku\":\"%s\",\"name\":\"%s\",\"segments\":%d}"),
+      (i == 0 ? "" : ","), dev.id, dev.sku, dev.name, dev.segments);
+  response->printf_P(PSTR("]}}\n"));
+  request->send(response);
+}
+
+static void sendGoveeError(AsyncWebServerRequest *request, const char* pszError) {
+  AsyncWebServerResponse *response = request->beginResponse(200, TEXT_PLAIN, String("ERROR, ") + pszError);
+  ADD_CORS_HEADER(response);
+  request->send(response);
+}
+
+/* Reads a number if it is there. False when it is not a number from iMin to iMax. */
+static bool goveeParam(AsyncWebServerRequest *request, const char* pszName, int iMin, int iMax, uint8_t* pOut) {
+  if (!request->hasParam(pszName)) return true;
+  const String& str = request->getParam(pszName)->value();
+  if (str.length() == 0 || str.length() > 3) return false;
+  for (size_t i = 0; i < str.length(); i++)
+    if (!isDigit(str[i])) return false;
+  const int iNew = str.toInt();
+  if (iNew < iMin || iNew > iMax) return false;
+  *pOut = (uint8_t)iNew;
+  return true;
+}
+
+/* Settings of a light from the parameters, those that are missing stay as they are */
+static bool goveeParams(AsyncWebServerRequest *request, GoveeConfig* p) {
+  if (!goveeParam(request, "enabled", 0, 1, &p->enabled) ||
+      !goveeParam(request, "mode", GOVEE_MODE_SEGMENTS, GOVEE_MODE_SINGLE, &p->mode) ||
+      !goveeParam(request, "brightness", 1, 100, &p->brightness) ||
+      !goveeParam(request, "top", 0, GOVEE_MAX_SEGMENTS, &p->layout.side[LAMP_TOP]) ||
+      !goveeParam(request, "right", 0, GOVEE_MAX_SEGMENTS, &p->layout.side[LAMP_RIGHT]) ||
+      !goveeParam(request, "bottom", 0, GOVEE_MAX_SEGMENTS, &p->layout.side[LAMP_BOTTOM]) ||
+      !goveeParam(request, "left", 0, GOVEE_MAX_SEGMENTS, &p->layout.side[LAMP_LEFT]) ||
+      !goveeParam(request, "direction", 1, LAMP_DIRECTIONS, &p->layout.direction)) return false;
+  if (request->hasParam("name")) {
+    const String& str = request->getParam("name")->value();
+    goveeCleanText(str.c_str(), str.length(), p->name, sizeof(p->name));
+  }
+  return goveeConfigValid(*p);
+}
+
+/* Slot of a light in use from the parameter, -1 when there is none */
+static int goveeSlot(AsyncWebServerRequest *request) {
+  uint8_t bSlot = 255;
+  if (!goveeParam(request, "slot", 0, GOVEE_MAX_LIGHTS - 1, &bSlot) || bSlot == 255) return -1;
+  GoveeConfig c;
+  global::m_pGoveeHelper->GetConfig(bSlot, &c);
+  return (c.ip[0] ? bSlot : -1);
+}
+
+void handleGetGoveeLights(AsyncWebServerRequest *request) {
+  sendGoveeLights(request);
+}
+
+/* /goveesearch searches the network, /goveesearch?ip= asks one address */
+void handleGoveeSearch(AsyncWebServerRequest *request) {
+  if (!requireAdmin(request)) return;
+  char szIp[GOVEE_IP_MAX];
+  const bool bIp = request->hasParam("ip");
+  if (bIp && !goveeParseIp(request->getParam("ip")->value().c_str(), szIp)) {
+    sendGoveeError(request, "invalid address");
+    return;
+  }
+  if (WiFi.status() != WL_CONNECTED) {
+    sendGoveeError(request, "no WiFi connection");
+    return;
+  }
+  global::m_pGoveeHelper->StartSearch(bIp ? szIp : NULL);
+  global::m_pGoveeHelper->StartCloud(false);   /* names and segments, only with an API key */
+  sendGoveeLights(request);
+}
+
+/* /addgoveelight?ip= and the settings of /setgoveelight. An address in use is changed. */
+void handleAddGoveeLight(AsyncWebServerRequest *request) {
+  if (!requireAdmin(request)) return;
+  char szIp[GOVEE_IP_MAX];
+  if (!request->hasParam("ip") || !goveeParseIp(request->getParam("ip")->value().c_str(), szIp)) {
+    sendGoveeError(request, "invalid address");
+    return;
+  }
+  const int iSlot = global::m_pGoveeHelper->FindSlot(szIp, true);
+  if (iSlot < 0) {
+    sendGoveeError(request, "no free slot");
+    return;
+  }
+  GoveeConfig c;
+  global::m_pGoveeHelper->GetConfig(iSlot, &c);
+  const bool bNew = (c.ip[0] == 0);
+  if (bNew) {
+    goveeDefaults(&c);
+    memcpy(c.ip, szIp, sizeof(c.ip));
+  }
+  GoveeFound aFound[GOVEE_MAX_FOUND];
+  const int n = global::m_pGoveeHelper->GetFound(aFound, GOVEE_MAX_FOUND);
+  for (int i = 0; i < n; i++) {
+    if (strcmp(aFound[i].ip, szIp) != 0 || !aFound[i].id[0]) continue;
+    memcpy(c.id, aFound[i].id, sizeof(c.id));
+    memcpy(c.sku, aFound[i].sku, sizeof(c.sku));
+  }
+  /* Name and segments of the Govee account, parameters of the request go first */
+  GoveeCloudDevice dev;
+  if (bNew && global::m_pGoveeHelper->FindCloudDevice(c.id, &dev)) {
+    memcpy(c.name, dev.name, sizeof(c.name));
+    goveeSuggestLayout(dev.segments, &c.layout);
+  }
+  if (!goveeParams(request, &c)) {
+    sendGoveeError(request, "invalid value");
+    return;
+  }
+  global::m_pGoveeHelper->SetConfig(iSlot, c);
+  /* Added by address only: ask the light for its id and model */
+  if (!c.id[0]) global::m_pGoveeHelper->StartSearch(szIp);
+  sendGoveeLights(request);
+}
+
+/* /setgoveelight?slot= and any of enabled, mode, brightness, top, right, bottom, left, direction, name */
+void handleSetGoveeLight(AsyncWebServerRequest *request) {
+  const int iSlot = goveeSlot(request);
+  if (iSlot < 0) {
+    sendGoveeError(request, "invalid slot");
+    return;
+  }
+  GoveeConfig c;
+  global::m_pGoveeHelper->GetConfig(iSlot, &c);
+  if (!goveeParams(request, &c)) {
+    sendGoveeError(request, "invalid value");
+    return;
+  }
+  global::m_pGoveeHelper->SetConfig(iSlot, c);
+  sendGoveeLights(request);
+}
+
+void handleDeleteGoveeLight(AsyncWebServerRequest *request) {
+  if (!requireAdmin(request)) return;
+  const int iSlot = goveeSlot(request);
+  if (iSlot < 0) {
+    sendGoveeError(request, "invalid slot");
+    return;
+  }
+  global::m_pGoveeHelper->DeleteConfig(iSlot);
+  sendGoveeLights(request);
+}
+
+/* /setgoveekey?key= saves the API key of the Govee account and asks for the lights, empty removes it */
+void handleSetGoveeKey(AsyncWebServerRequest *request) {
+  if (!requireAdmin(request)) return;
+  String str = (request->hasParam("key") ? request->getParam("key")->value() : String("?"));
+  str.trim();
+  if (!global::m_pGoveeHelper->SetApiKey(str.c_str(), true)) {
+    sendGoveeError(request, "invalid key");
+    return;
+  }
+  global::m_pGoveeHelper->StartCloud(true);
+  sendGoveeLights(request);
+}
+
+/* /goveecloud asks the Govee account again, then /getgoveelights is polled until "state" is not 1 */
+void handleGoveeCloud(AsyncWebServerRequest *request) {
+  if (!requireAdmin(request)) return;
+  if (!global::m_pGoveeHelper->HasApiKey()) {
+    sendGoveeError(request, "no key");
+    return;
+  }
+  global::m_pGoveeHelper->StartCloud(true);
+  sendGoveeLights(request);
+}
+#endif
 
 /* Diagnosis for /getdiagasjson: memory (free, largest block, lowest value since start),
    WiFi power save mode and the run time of each task. The run times count up since start:

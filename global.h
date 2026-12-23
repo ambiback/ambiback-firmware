@@ -9,6 +9,9 @@
 #if defined(ENABLE_HUE)
 # include "huehelper.h"
 #endif
+#if defined(ENABLE_GOVEE)
+# include "goveehelper.h"
+#endif
 #if defined(ENABLE_DREAMSCREEN)
 # include "dreamscreen.h"
 #endif
@@ -969,6 +972,9 @@ public:
 #if defined(ENABLE_HUE)
   // Public Helper obj
   static HueHelper* m_pHueHelper; 
+#endif
+#if defined(ENABLE_GOVEE)
+  static GoveeHelper* m_pGoveeHelper;
 #endif
 
 #if defined(ENABLE_DREAMSCREEN)

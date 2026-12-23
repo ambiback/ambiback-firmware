@@ -964,7 +964,7 @@ void HueHelper::HueLogBridgeInfo() {
 // Hands an answer to a JSON reader instead of storing it
 class HueReaderStream : public Stream {
 public:
-  explicit HueReaderStream(HueJsonReader* pReader) : m_pReader(pReader) {}
+  explicit HueReaderStream(JsonReader* pReader) : m_pReader(pReader) {}
   size_t write(uint8_t c) override { m_pReader->Feed((char) c); return 1; }
   size_t write(const uint8_t* pbBuf, size_t stLen) override {
     for (size_t i = 0; i < stLen; i++) m_pReader->Feed((char) pbBuf[i]);
@@ -975,11 +975,11 @@ public:
   int peek() override { return -1; }
   void flush() override {}
 private:
-  HueJsonReader* m_pReader;
+  JsonReader* m_pReader;
 };
 
 // One request, returns the HTTP code or an error below 0
-static int hueRequest2(const char* pszResource, const char* pszPutData, HueJsonReader* pReader) {
+static int hueRequest2(const char* pszResource, const char* pszPutData, JsonReader* pReader) {
   char szUrl[MAX_HUE_URLSIZE + 64];
   snprintf_P(szUrl, sizeof(szUrl), PSTR("https://%s/clip/v2/resource/%s"), pHueHelper->GetBridgeIP(), pszResource);
   // The certificate of the bridge is not checked: the old API, used next to this one, is not encrypted at all

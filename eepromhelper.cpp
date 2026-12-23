@@ -9,7 +9,7 @@ Preferences g_Preferences;
 
 // Settings whose value must never appear in a debug log (users send these logs for support)
 static bool isSecretSettingId(const char* pszSettingID) {
-  static const char* const secretIds[] = { "WifiKEY", "APKEY", "AmbiBackSeKEY", "ClaimKey", "HueBridgeKey", "HueBridgeUser" };
+  static const char* const secretIds[] = { "WifiKEY", "APKEY", "AmbiBackSeKEY", "ClaimKey", "HueBridgeKey", "HueBridgeUser", "GvApiKey" };
   if (pszSettingID == NULL) return false;
   for (size_t i = 0; i < sizeof(secretIds) / sizeof(secretIds[0]); i++) {
     if (strcmp(pszSettingID, secretIds[i]) == 0) return true;
@@ -612,6 +612,20 @@ void EEPROMHelper::LoadSettings() {
   _DBGPRINTF_VERBOSE(PSTR("EEPROMHelper: LoadSettings Set HueBridgeKey (%u characters)\n"), (unsigned int) strTmp.length());
   global::SetHueBridgeClientkey((char*) strTmp.c_str(), false);
 # endif
+# if defined(ENABLE_GOVEE)
+  global::m_pGoveeHelper->SetSupport((byte) g_Preferences.getChar("GvSupport", (char)0), false);
+  global::m_pGoveeHelper->SetFps((byte) g_Preferences.getChar("GvFps", (char)GOVEE_FPS_DEFAULT), false);
+  if (g_Preferences.isKey("GvApiKey"))
+    global::m_pGoveeHelper->SetApiKey(g_Preferences.getString("GvApiKey", "").c_str(), false);
+  for (int i = 0; i < GOVEE_MAX_LIGHTS; i++) {
+    char szKey[12];
+    GoveeHelper::ConfigKey(i, szKey);
+    if (!g_Preferences.isKey(szKey)) continue;
+    strTmp = g_Preferences.getString(szKey, "");
+    _DBGPRINTF_VERBOSE(PSTR("EEPROMHelper: LoadSettings Set %s=%s\n"), szKey, strTmp.c_str());
+    global::m_pGoveeHelper->LoadConfig(i, strTmp.c_str());
+  }
+# endif
 # if defined(ENABLE_DREAMSCREEN)
   /* Read DreamScreenSupport */
   bValue = (byte) g_Preferences.getChar("DsSupport", (char)0);
@@ -673,6 +687,10 @@ void EEPROMHelper::LoadSettings() {
 
 void EEPROMHelper::FactoryReset() {
   // Remove all preferences under the opened namespace
+#if defined(ENABLE_GOVEE)
+  /* Or the lights would be written again before the restart */
+  if (global::m_pGoveeHelper) global::m_pGoveeHelper->DiscardChanges();
+#endif
   g_Preferences.clear();
 
   // Writes changes into EEPROM 

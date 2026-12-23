@@ -69,6 +69,10 @@ These values can be overridden as compiler flags:
 - `AMBIBACK_SYSLOG_SERVER`: IP address of the syslog server. Empty by default, and it can also be set on the device.
 - `AMBIBACK_AP_PASSWORD_SEED`: 32-bit seed for the generated access point password, defined in `globalincludes.h`. The default `0x0000FFFF` keeps the password of existing devices. For your own builds, set your own value, do not commit it, and use the same value in AmbiBack Manager.
 
+## Govee lights
+
+The controller can send its colors to up to four Govee lights over Wi-Fi, without an app or a PC. Switch on **LAN Control** for each light in the Govee Home app first. Two modes are possible for each light: one color per segment (undocumented by Govee, not available on every model) or one color for the whole light (every model with LAN Control). Only one program can control a light at a time. Not available on `ESP32_M5ST_CAM` and `ESP32_TTGO_CAM_JOURNAL`, which have too little memory. With an API key of your Govee account (optional, apply for it in the Govee Home app) the controller also reads the names and the number of segments of your lights from Govee; the colors always stay in your network. The key is stored unencrypted on the controller. The settings are so far only reachable through the web API, see "Govee" in [AGENTS.md](AGENTS.md). Not tested on hardware yet.
+
 ## Security
 
 Devices with an access point open their setup window only when no Wi-Fi is configured, or after a physical request: hold the button for 4 to 7 seconds, or switch the power on three times within a few seconds each. AmbiBack Manager then pairs with the device and stores a device key. After pairing, Wi-Fi setup, access point and debug settings, reboot, WPS and firmware updates require this key.
@@ -77,7 +81,7 @@ Remaining limits: the first setup is not protected against someone in radio rang
 
 ## Trademarks
 
-Philips Hue and DreamScreen are trademarks of their respective owners. This project is not affiliated with them.
+Philips Hue, DreamScreen and Govee are trademarks of their respective owners. This project is not affiliated with them.
 
 ## License
 

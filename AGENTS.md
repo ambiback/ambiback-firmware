@@ -189,6 +189,7 @@ For authorized pull requests, `release-builds.yml` builds the device matrix in p
 
 #### 7. Smart Home Integration
 - **Hue Helper** (`huehelper.h/cpp`): Philips Hue bridge integration (DTLS support)
+- **Govee Helper** (`goveehelper.h/cpp`): Govee lights over the Govee LAN API, see [Govee](#govee)
 - **DreamScreen** (`dreamscreen.h/cpp`): DreamScreen protocol emulation/compatibility
 
 ## File Structure
@@ -212,6 +213,12 @@ AmbiBack.Controller/
 ├── serialhelper.h/cpp          # Serial input handler (optional)
 ├── irhelper.h/cpp              # IR remote support (optional)
 ├── huehelper.h/cpp             # Philips Hue integration (optional)
+├── goveehelper.h/cpp           # Govee lights: task, settings, search (optional)
+├── goveelight.h                # Start, stream and stop of one Govee light (no Arduino dependencies)
+├── goveecloud.h               # Names and segments from the Govee account (no Arduino dependencies)
+├── jsonreader.h               # Reads JSON byte by byte, for long answers (Hue, Govee)
+├── goveeprotocol.h             # Packets of the Govee LAN API, settings of a light (no Arduino dependencies)
+├── lampmap.h                   # LED strip colors -> lamp segments, for Govee and further lamp types
 ├── dreamscreen.h/cpp           # DreamScreen protocol (optional)
 ├── syslog.h/cpp                # Syslog debugging (optional)
 ├── ambiwebserver_html.h        # Wrapper for embedded web UI (includes generated header)
@@ -246,6 +253,7 @@ Key compile-time features controlled by defines:
 - `ENABLE_CAM`: Camera support
 - `ENABLE_VIDEO`: Video mode (network LED data)
 - `ENABLE_HUE`: Philips Hue integration
+- `ENABLE_GOVEE`: Govee lights. On for all device types except `ESP32_M5ST_CAM` and `ESP32_TTGO_CAM_JOURNAL` (camera without PSRAM, too little free memory)
 - `ENABLE_DREAMSCREEN`: DreamScreen protocol
 - `ENABLE_IR`: IR remote support
 - `ENABLE_SERIAL_INPUT`: Serial port LED data
@@ -393,6 +401,7 @@ WiFi events handled in `handleWiFiEvents()` function:
 3. **Ambient**: Preset (0–12), speed (1–10), intensity (1–100)
 4. **Camera**: Resolution, exposure, color thresholds, points
 5. **Hue**: Bridge IP, user, light mappings
+   **Govee**: `GvSupport`, `GvFps`, `GvLight0`..`GvLight3` (one string per light, `goveeConfigWrite`), `GvApiKey`
 6. **DreamScreen**: Group, emulation settings
 7. **System**: Device name, ID, debug settings
 
@@ -512,6 +521,27 @@ Binary protocol with header and chunked data for reliable transmission.
 - Streams with HueStream version 2: `TaskHueStart2` finds the area and its channels through CLIP v2 (HTTPS, `huearea.h` reads the answer byte by byte) and starts it; groups, lights and the stream check still use API version 1. Version 1 packets (`huestream.h`) are only for bridge software before 1948086000 and after three failed starts. Lamps that keep running through the color loop get no stream data. Host test: `tests/hue_area_test.cpp`
 - Maps LED zones to Hue lights
 - Configurable via web interface
+
+### Govee
+Colors for Govee lights over the LAN API (UDP). "LAN Control" must be switched on for each light in the Govee Home app, and only one program can drive a light at a time.
+- **Colors**: `LEDHelper::GoveePublishFrame` hands over the finished colors of the LED strip (modes VIDEO, CAM, AMBIENT without the flicker presets 12-14; also with relay). `lampmap.h` maps them to the segments. The device needs no LED strip of its own, but the LED setup (horizontal, vertical, direction) must be set. DreamScreen as the source (mode RELAY) does not reach Govee.
+- **Two modes** per light: `0` segments ("razer" packets, not documented by Govee, not on every model), `1` single color (`colorwc`, every model, at most 10 per second).
+- **Limits**: 4 lights, 128 segments per light, 5-30 frames per second (default 25, 5 while an update runs).
+- **Task** `TaskGovee` runs only while a light is in use or searched (4.5 KB stack, about 3 KB buffers). It never waits: `GoveeLight::Tick()` does what is due. Web handlers only change settings, the main loop writes them to the flash 2 s after the last change.
+- **Start and stop**: before the start the light is asked for its state, at the end it is put back (brightness, on/off, in single color mode the color). Between those commands are 150 ms, a H619A drops them otherwise. A light that never answers only leaves segments mode. A planned restart waits up to 1.5 s for this (`GoveeHelper::Shutdown`); after a power loss the light keeps the last color or leaves segments mode by itself after about a minute.
+- **New address**: a light that does not answer is searched once by its id, the new address is saved.
+- **API** (answers are JSON, errors are text with `ERROR, ...`):
+  - `/getparamatersasjson`: `goveesupportenabled` (the key is only there when the firmware supports Govee), `goveefps`, `goveemaxlights`, `goveemaxsegments`. `/getstatusasjson`: `goveeenabled`, `goveelights` (switched on), `goveerunning`.
+  - `/setparam`: `setgoveesupport` (0/1), `setgoveefps` (5-30)
+  - `/getgoveelights`: `{"lights":[{"slot","ip","id","sku","name","enabled","mode","brightness","top","right","bottom","left","direction","state","answered","fps"}],"search":0..2,"found":[{"ip","id","sku","slot"}]}`. `state`: off, starting, running, stopping. `answered` 0 while running: LAN Control is probably off. `search`: 0 none yet, 1 running, 2 done. `slot` of a found light is -1 when it is not in use yet.
+  - `/setgoveekey?key=` saves the API key of the Govee account and asks for its lights, an empty key removes it. `/goveecloud` asks again. Both need the device key when claimed. Then poll `/getgoveelights` until `cloud.state` is not 1.
+  - `/getgoveelights` also has `"cloud":{"key":0/1,"state":0..3,"error":"","devices":[{"id","sku","name","segments"}]}`. `state`: 0 not asked, 1 running, 2 done, 3 failed. `error`: `key` (refused), `limit` (too many requests), `network`, `memory`, `answer`. Compare ids without separators and case. A device that is in this list but not in `found` probably has LAN Control switched off. `segments` 0: unknown or one color only.
+  - `/goveesearch` or `/goveesearch?ip=` starts a search (3 s), then poll `/getgoveelights`
+  - `/addgoveelight?ip=`, `/setgoveelight?slot=`, both with any of `enabled` 0/1, `mode` 0/1, `brightness` 1-100, `top`, `right`, `bottom`, `left` (segments per side, sum 1-128), `direction` 1-8 (like the LED setup), `name`; `/deletegoveelight?slot=`. All answer like `/getgoveelights`. Search, add and delete need the device key once the device is claimed.
+- **Govee account** (optional, `goveecloud.h`): the LAN API knows only model and id. With the user's API key (Govee Home app, "Apply for API Key") the controller asks `openapi.api.govee.com` for names and segments: after the key is set, with `/goveesearch` (at most once a minute) and with `/goveecloud`. Without a key nothing is sent to Govee, and colors always go over the LAN. The certificate is checked (Amazon Root CA 1 in `goveecloud.h`): if Govee changes its root, `error` is `network`. The key is stored unencrypted in the flash and never given out or logged. New lights get name and layout from the answer, saved lights only a missing name: the number of segments of Govee is not always the real one (H619A).
+  The request runs in `TaskGoveeCloud` (10 KB stack) and needs about 45 KB more for TLS, so it only starts with 75 KB of free internal memory, otherwise `error` is `memory`. On devices with PSRAM the TLS memory comes from there (`tlsCalloc` in `global.cpp`) and 45 KB are enough, so it also works while the camera runs. The list is kept in memory only, after a restart it is asked again with the next search.
+- Host test: `tests/govee_test.cpp`. Without hardware: `tools/fake_lamps.py` in ambiback-mobile simulates a light.
+- **Further lamp types** (WLED, LIFX, ...): reuse `LampFrame`/`LampLayout` and `GoveePublishFrame` as the source of colors.
 
 ### DreamScreen
 - Emulates DreamScreen protocol on UDP port 8888

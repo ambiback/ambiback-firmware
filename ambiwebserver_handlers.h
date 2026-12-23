@@ -43,6 +43,15 @@ void handleGetParameter(AsyncWebServerRequest *request);
 void handleGetParametersAsJson(AsyncWebServerRequest *request);
 void handleGetStatusAsJson(AsyncWebServerRequest *request);
 void handleGetDiagAsJson(AsyncWebServerRequest *request);
+#if defined(ENABLE_GOVEE)
+void handleGetGoveeLights(AsyncWebServerRequest *request);
+void handleGoveeSearch(AsyncWebServerRequest *request);
+void handleAddGoveeLight(AsyncWebServerRequest *request);
+void handleSetGoveeLight(AsyncWebServerRequest *request);
+void handleDeleteGoveeLight(AsyncWebServerRequest *request);
+void handleSetGoveeKey(AsyncWebServerRequest *request);
+void handleGoveeCloud(AsyncWebServerRequest *request);
+#endif
 #if defined(ENABLE_WIFI_AP)
 void handleGetProvisioningAsJson(AsyncWebServerRequest *request);
 #endif

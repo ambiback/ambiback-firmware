@@ -10,7 +10,7 @@ static void check(bool bOk, const char* pszWhat) {
   printf("%s %s\n", (bOk ? "ok  " : "FAIL"), pszWhat);
   if (!bOk) g_iFail++;
 }
-static void feed(HueJsonReader& r, const std::string& s) { for (char c : s) r.Feed(c); }
+static void feed(JsonReader& r, const std::string& s) { for (char c : s) r.Feed(c); }
 
 #define A1 "11111111-1111-4111-8111-111111111111"
 #define A2 "22222222-2222-4222-8222-222222222222"
