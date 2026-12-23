@@ -1,0 +1,25 @@
+AGENTS.md
+  s_8c11a9493c76b3::t_eb3a88b08c7dc5 212,415
+ambiwebserver.cpp
+  s_8c11a9493c76b3::t_817a95c9f786ed 6,337,386
+wifilog.cpp
+  s_8c11a9493c76b3::t_bf3d0b51e6375a 1-232
+wifilog.h
+  s_8c11a9493c76b3::t_13d5c914e031f3 1-20
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9135836c725754b97e5e8cf64a400e0edfa5e4fb",
+  "prompts": {},
+  "sessions": {
+    "s_8c11a9493c76b3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b062a2f8-b720-486c-8cd4-099a582d0e86",
+        "model": "unknown"
+      },
+      "human_author": "Andre Lorbach <1675286+alorbach@users.noreply.github.com>"
+    }
+  }
+}
