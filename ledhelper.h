@@ -72,6 +72,9 @@ public:
 
     void PostProcessFrameSmoothing(void* pVoidLedFrames, void* pVoidLedsNext, int numLeds); 
     void PostProcessLedColors(void* pLeds);
+#if defined(ENABLE_GOVEE)
+    void GoveePublishFrame(const void* pLeds);
+#endif
     void ProcessLedNextStep();
     void FadeOut(int iFadeOutLength);
     void EnableTaskFadeOut();

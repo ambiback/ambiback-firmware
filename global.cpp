@@ -246,6 +246,9 @@ byte global::m_bCamJpegCalcDirect = 1;// 1 = On the fly CALC - FASTER! 0 = Conve
 #if defined(ENABLE_HUE)
 HueHelper* global::m_pHueHelper = NULL;
 #endif
+#if defined(ENABLE_GOVEE)
+GoveeHelper* global::m_pGoveeHelper = NULL;
+#endif
 #if defined(ENABLE_DREAMSCREEN)
 DreamScreen* global::m_pDreamScreen = NULL;
 #endif
@@ -526,6 +529,11 @@ void global::Init() {
 #if defined(ENABLE_HUE)
   if (global::m_pHueHelper == NULL)
     global::m_pHueHelper = new HueHelper();
+#endif
+
+#if defined(ENABLE_GOVEE)
+  if (global::m_pGoveeHelper == NULL)
+    global::m_pGoveeHelper = new GoveeHelper();
 #endif
 
 #if defined(ENABLE_DREAMSCREEN)

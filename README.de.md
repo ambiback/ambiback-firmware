@@ -69,6 +69,10 @@ Diese Werte lassen sich als Compiler-Flag überschreiben:
 - `AMBIBACK_SYSLOG_SERVER`: IP-Adresse des Syslog-Servers. Standardmäßig leer, der Wert lässt sich auch im Gerät setzen.
 - `AMBIBACK_AP_PASSWORD_SEED`: 32-Bit-Startwert für das erzeugte Access-Point-Passwort, definiert in `globalincludes.h`. Der Standard `0x0000FFFF` behält das Passwort bestehender Geräte bei. Setze für eigene Builds einen eigenen Wert, checke ihn nicht ein und verwende im AmbiBack Manager denselben Wert.
 
+## Govee-Leuchten
+
+Der Controller kann seine Farben über WLAN an bis zu vier Govee-Leuchten senden, ohne App oder PC. Schalte dafür zuerst in der Govee-Home-App bei jeder Leuchte **LAN-Steuerung** ein. Je Leuchte gibt es zwei Modi: eine Farbe pro Segment (von Govee nicht dokumentiert, nicht bei jedem Modell möglich) oder eine Farbe für die ganze Leuchte (jedes Modell mit LAN-Steuerung). Eine Leuchte kann immer nur von einem Programm gesteuert werden. Auf `ESP32_M5ST_CAM` und `ESP32_TTGO_CAM_JOURNAL` nicht verfügbar, dort reicht der Speicher nicht. Die Einstellungen sind bisher nur über die Web-API erreichbar, siehe „Govee“ in [AGENTS.md](AGENTS.md). Noch nicht mit echter Hardware getestet.
+
 ## Sicherheit
 
 Geräte mit Access Point öffnen ihr Einrichtungsfenster nur, wenn noch kein WLAN eingerichtet ist, oder nach einer Anforderung direkt am Gerät: die Taste 4 bis 7 Sekunden halten oder den Strom dreimal im Abstand weniger Sekunden einschalten. Der AmbiBack Manager koppelt sich dann mit dem Gerät und speichert einen Geräteschlüssel. Nach der Kopplung brauchen WLAN-Einrichtung, Access-Point- und Debug-Einstellungen, Neustart, WPS und Firmware-Updates diesen Schlüssel.
@@ -77,7 +81,7 @@ Verbleibende Grenzen: Die Ersteinrichtung ist nicht dagegen geschützt, dass jem
 
 ## Marken
 
-Philips Hue und DreamScreen sind Marken ihrer jeweiligen Inhaber. Dieses Projekt steht in keiner Verbindung zu ihnen.
+Philips Hue, DreamScreen und Govee sind Marken ihrer jeweiligen Inhaber. Dieses Projekt steht in keiner Verbindung zu ihnen.
 
 ## Lizenz
 

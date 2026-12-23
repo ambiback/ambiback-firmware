@@ -112,6 +112,9 @@ void DebugHelper::errprintf_P(const char* pMsg, va_list va) {
 void DebugHelper::RebootController() {
   _DBGPRINTF(PSTR("global::RebootController: Performing REBOOT now\n"));
   global::SetSerialEnabled(false);
+#if defined(ENABLE_GOVEE)
+  if (global::m_pGoveeHelper) global::m_pGoveeHelper->Shutdown();   /* puts the lights back */
+#endif
   global::TogglePwrLedMsg();
   if (global::m_pEepromHelper)
     global::m_pEepromHelper->SetSettingInt("syslastmillis", millis());

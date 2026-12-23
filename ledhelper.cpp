@@ -1078,6 +1078,9 @@ void LEDHelper::hueCalcSectorsTop(void* pVoidLeds, void* pVoidLedsHue, int iStar
 void LEDHelper::RelayPrepareDirectLedData(void) {
   /* Preprocess Led Colors also in RELAY Mode now! */
   this->PreProcessLedColors(&m_leds_next[0]);
+#if defined(ENABLE_GOVEE)
+  this->GoveePublishFrame(&m_leds_next[0]);   /* this way has no PostProcessLedColors */
+#endif
 
   // Keep the unused tail black for later mode changes.
   static_assert(sizeof(CRGB) == 3 && offsetof(CRGB, r) == 0 &&
@@ -1247,11 +1250,23 @@ size_t LEDHelper::CreateLedNetPacket(byte* pbBuf, size_t stBufLen) {
 }
 #endif
 
+#if defined(ENABLE_GOVEE)
+void LEDHelper::GoveePublishFrame(const void* pLeds) {
+  static_assert(sizeof(CRGB) == 3 && offsetof(CRGB, r) == 0 && offsetof(CRGB, b) == 2, "Govee reads the LED buffer as RGB bytes");
+  global::m_pGoveeHelper->PublishFrame(pLeds, this->getNumLeds(), this->GetSetupHorizontal(), this->GetSetupVertical(), this->GetSetupDirection());
+}
+#endif
+
 /* LED PostProcess code like disabling LED sides. */
 void LEDHelper::PostProcessLedColors(void* pLeds) {
   CRGB* pLedsNext = (CRGB*) pLeds;
 
   _DBGPRINTF_ULTRA(PSTR("LEDHelper: PostProcessLedColors ENTER\n"));
+
+#if defined(ENABLE_GOVEE)
+  /* Before sides without LEDs are switched off: the lamp can have segments there */
+  this->GoveePublishFrame(pLeds);
+#endif
 
 #if defined(ENABLE_HUE)
   // Handle HUE color stuff first
@@ -2003,13 +2018,16 @@ void LEDHelper::setFullColor(byte bWhite, byte bRed, byte bGreen, byte bBlue) {
 #endif
 }
 
-/* Fixed ambient color. Without LED strip (Bridge) or with Hue it takes the same way as the
+/* Fixed ambient color. Without LED strip (Bridge) or with Hue or Govee it takes the same way as the
    ambient scenes (m_leds_next -> ProcessLedNextStep -> PostProcessLedColors), so Hue gets it too. */
 void LEDHelper::SetAmbientColor(byte bWhite, byte bRed, byte bGreen, byte bBlue) {
 #if defined(ENABLE_VIDEO)
   bool bProcess = false;
 # if defined(ENABLE_HUE)
   bProcess = (global::GetHueSupport() == 1);
+# endif
+# if defined(ENABLE_GOVEE)
+  bProcess = bProcess || (global::m_pGoveeHelper->GetSupport() == 1);
 # endif
   if (!bProcess) {
     this->setFullColor(bWhite, bRed, bGreen, bBlue);
