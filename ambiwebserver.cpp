@@ -3,6 +3,7 @@
 #include "ambiwebserver.h"
 #include "ambiwebserver_handlers.h"
 #include "relaypace.h"
+#include "wifilog.h"
 #include "ambiwebserver_html.h"
 #include "jpegsize.h"
 
@@ -333,6 +334,7 @@ const char* rootCACertificate PROGMEM = \
 
 void AmbiWebServer::handleClient() {
   RelayPace_Loop();
+  WifiLog_Loop();
   HandlePausedRequests();   /* answers /discover, /getscannetworksasjson and /getfirmwareindex */
   _yield(); 
 }
@@ -381,6 +383,7 @@ void AmbiWebServer::InitServer() {
   // Static JSON URLs
   pWebServer->on(PSTR("/getparamatersasjson"), HTTP_GET, &handleGetParametersAsJson);               // Get all the Parameters as JSON String
   pWebServer->on(PSTR("/getdiagasjson"), HTTP_GET, &handleGetDiagAsJson);                           // Memory, WiFi power save and run time of each task
+  pWebServer->on(PSTR("/getwifilog"), HTTP_GET, &handleGetWifiLog);                                  // WiFi record per second as CSV (wifilog.h)
   pWebServer->on(PSTR("/getstatusasjson"), HTTP_GET, &handleGetStatusAsJson);                       // Get all the Status vars as JSON String
 # if defined(ENABLE_GOVEE)
   pWebServer->on(PSTR("/getgoveelights"), HTTP_GET, &handleGetGoveeLights);                         // Govee lights and search result
