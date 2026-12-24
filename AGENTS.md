@@ -209,6 +209,8 @@ AmbiBack.Controller/
 ├── eepromhelper.h/cpp         # Settings persistence
 ├── udpserver.h/cpp             # UDP network server
 ├── relaypace.h/cpp             # Relay mode: leaves LED frames out while packets pile up in the WiFi driver (ping to the receiver)
+├── wifilog.h/cpp               # Record of the WiFi link per second for the search for faults (`/getwifilog`)
+├── linkwatch.h                 # When a dead WiFi link is worth a new connection (no Arduino dependencies)
 ├── tcpserver.h/cpp             # TCP network server (optional)
 ├── serialhelper.h/cpp          # Serial input handler (optional)
 ├── irhelper.h/cpp              # IR remote support (optional)
@@ -325,6 +327,7 @@ Presets 12–14 are inspired by flickering light stimulation (FLS) and brain-wav
 ### Relay pacing, WiFi radio options, smooth fade
 Advanced settings for weak WiFi links (`setparam`, listed in `/getparamatersasjson`). Background: `AI/WIFI_RELAY_STUTTER.md`.
 - `relaypace` (0/1, default 1), `relaypacebadms` (30 to 2000, default 120), `relaypacegoodms` (5 to 1000, default 50, below the bad value), `relaymaxfps` (0 = no limit, 5 to 60): only with `ENABLE_RELAY`. The sender pings the receiver every 500 ms. A slow ping lowers the frames per second to 70 %, two fast pings raise them by 3. `relaymaxfps` also applies with pacing off. Sent frames are spread evenly (`relaypace.cpp`).
+- `relaywifireconnect` (0/1, default 0, experimental): connects the WiFi again when half of the pings to the receiver and to the gateway get lost although the station counts as connected (`linkwatch.h`, host test `tests/linkwatch_test.cpp`). The LEDs stop for some seconds. Pause between two attempts 30 seconds to 30 minutes. With `wififailhandling` set to restart, the device restarts instead. Works with `relaypace` off, not with WiFi direct. Counter: `relayreconnects` in `/getdiagasjson`.
 - `wifino11b`, `wifino11n` (0/1, default 0): set in `global::ApplyWifiRadioOptions` once per start, before the first `WiFi.begin`. The 802.11b rates can only be changed while the WiFi is stopped, so a change takes effect after a restart.
 - `fadesmooth` (0/1, default 0): a new frame fades from the color shown now instead of jumping to the previous target first, and the fade length follows the average time between frames (`CalcDynamicDelayLength`) instead of the last one.
 
@@ -409,6 +412,7 @@ WiFi events handled in `handleWiFiEvents()` function:
 - `GET /`: Main web interface
 - `GET /api/status`: System status JSON
 - `GET /getdiagasjson`: diagnosis: internal memory and PSRAM (free, largest block, lowest value since start), WiFi power save mode and channel, counters of the UDP messages sent (ok, failed, slower than 5 ms, longest and total time), state of the relay pacing (`relaypace.cpp`: allowed and incoming frames per second, ping time), WiFi radio options and their ESP-IDF return codes, run time and free stack of each task (run times count up: ask twice and take the difference)
+- `GET /getwifilog?start=1|2`, `?stop=1`, `?last=600`: record of the WiFi link, one row per second for up to an hour in PSRAM (CSV: packets acknowledged and failed, retries, beacons, noise, other networks, disconnect reason). 2 also listens to the channel. Off after a start, see `wifilog.h`
 - `GET /api/parameters` or `GET /getparamatersasjson`: All settings JSON
 - `GET /setparam?param=<name>&value=<value>`: Parameter set (e.g. `param=setambientpreset&value=12`). Handled by `handleSetParameter` in `ambiwebserver_api.cpp`.
 - `GET /setpreset?param=<name>&value=<value>`: Preset set for color/brightness/motion/cam/hue (not ambient). Handled by `handleSetParameterPresets`.

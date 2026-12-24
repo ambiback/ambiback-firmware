@@ -757,6 +757,9 @@ public:
   static int GetRelayPaceGoodMs(void) { return m_iRelayPaceGoodMs; }
   static void SetRelayPaceGoodMs(int iNew, bool bEpprom);
   static void SetRelayPaceGoodMs(int iNew) { global::SetRelayPaceGoodMs(iNew, true); }
+  static byte GetRelayWifiReconnect(void) { return m_bRelayWifiReconnect; }
+  static void SetRelayWifiReconnect(byte bNew, bool bEpprom);
+  static void SetRelayWifiReconnect(byte bNew) { global::SetRelayWifiReconnect(bNew, true); }
   static int GetRelayMaxFps(void) { return m_iRelayMaxFps; }
   static void SetRelayMaxFps(int iNew, bool bEpprom);
   static void SetRelayMaxFps(int iNew) { global::SetRelayMaxFps(iNew, true); }
@@ -1032,6 +1035,7 @@ private:
   static int m_iRelayPaceBadMs;
   static int m_iRelayPaceGoodMs;
   static int m_iRelayMaxFps;
+  static byte m_bRelayWifiReconnect;
 # if defined(ENABLE_WIFI_AP)
   static bool m_bWifiProvisioningEnabled;
   static byte m_bWifiProvisioningTimeoutMinutes;

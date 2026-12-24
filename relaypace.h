@@ -11,6 +11,10 @@
  * Settings (global.h): pacing on/off, the ping times for "slow" and "fast", and a fixed upper
  * limit of frames per second that also applies with pacing off (0 = no limit).
  * If the receiver never answers a ping, only the fixed limit applies.
+ *
+ * Option (off by default, setting relaywifireconnect): connect the WiFi again when most pings to
+ * the receiver and to the gateway get lost although the station still counts as connected, see
+ * linkwatch.h. Works with pacing off too, not with WiFi direct.
  */
 #ifndef RELAYPACE_H
 #define RELAYPACE_H
@@ -23,11 +27,14 @@ struct relaypacestats {
   int rttMs;          /* last ping time, -1 = no answer */
   uint32_t dropped;   /* frames left out since start */
   uint32_t timeouts;  /* pings without answer since start */
+  uint32_t reconnects; /* new WiFi connections because of lost pings since start */
 };
 
 /* Call once per LED frame before sending to ipv4 (network byte order, as IPAddress gives it).
    False: leave this frame out. */
 bool RelayPace_AllowSend(uint32_t ipv4);
 void RelayPace_GetStats(relaypacestats* pOut);
+/* Main loop: probes the gateway and connects the WiFi again if needed */
+void RelayPace_Loop();
 
 #endif

@@ -105,6 +105,11 @@ void global::SetRelayMaxFps(int iNew, bool bEpprom) {
   if (bEpprom)
     global::m_pEepromHelper->SetSettingInt("RlyMaxFps", iNew);
 }
+void global::SetRelayWifiReconnect(byte bNew, bool bEpprom) {
+  global::m_bRelayWifiReconnect = (bNew != 0 ? 1 : 0);
+  if (bEpprom)
+    global::m_pEepromHelper->SetSettingByte("RlyWifiReconn", global::m_bRelayWifiReconnect);
+}
 void global::HandleWifiConnectSetup(void) {
   global::ApplyWifiRadioOptions();
   /* Try WIFI Connect */
