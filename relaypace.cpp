@@ -47,7 +47,11 @@ static volatile bool s_bReconnectWanted = false; /* ping task -> main loop */
 static volatile uint32_t s_nReconnects = 0;
 
 static bool relayWatchOn() {
+#if defined(ENABLE_RELAY)
   return global::GetRelayWifiReconnect() != 0 && global::GetAmbibackWifiDirectMode() == 0;
+#else
+  return false;
+#endif
 }
 
 static int relayPaceLimitFps() {
