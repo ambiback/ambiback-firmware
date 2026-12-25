@@ -353,7 +353,7 @@ void setup() {
       pEepromHelper->FactoryReset(); 
       // actually ERASE AP with second param
       WiFi.disconnect(false,true); 
-      global::RebootController(); // reset(); 
+      global::RebootController("factoryreset"); // reset(); 
       _delay(1000); 
     }
   }
@@ -572,7 +572,7 @@ beginLoop:
         pEepromHelper->FactoryReset(); 
         // actually ERASE AP with second param
         WiFi.disconnect(false,true); 
-        global::RebootController(); // reset(); 
+        global::RebootController("factoryreset"); // reset(); 
         _delay(1000); 
       }
   } else if (buttonState == BTN_STATE_ON) {
@@ -638,10 +638,14 @@ beginLoop:
 
       /* If Wifi Status is connected but signal is 0, it most likely means we lost connection due low memory! 
        *  In this case we perform an emergency reboot!
+       *  Three checks in a row: the signal is also 0 for a moment while the WiFi connects again.
        */
-      if (WiFi.status() == WL_CONNECTED && WiFi.RSSI() == 0) {
+      static byte iNoSignal = 0;
+      if (WiFi.status() == WL_CONNECTED && WiFi.RSSI() == 0) iNoSignal++;
+      else iNoSignal = 0;
+      if (iNoSignal >= 3) {
         global::errprintf_P(PSTR("loop: Wifi Status CONNECTED but SIGNAL lost, EMERGENCY REBOOT!\n"));
-        global::RebootController();
+        global::RebootController("lowmemory");
         _delay(1000); 
       }
 // TODO: EMERGENCY REBOOT?
@@ -799,7 +803,7 @@ beginLoop:
 /* --- Check for reboot here! --- */
   if(global::GetShouldReboot() && (global::GetRebootAt() == 0 || millis() >= global::GetRebootAt())){
     _DBGPRINTF(PSTR("loop: shouldReboot ENABLED, peforming reboot now\n"));
-    global::RebootController();
+    global::RebootController("requested");
     _delay(1000); 
   }  
 /* --- --- --- */
@@ -966,7 +970,7 @@ void handleWiFiEvents(WiFiEvent_t event, system_event_info_t info) {
         // DISCONNECTED, perform REBOOT
         if ( global::GetWifiFailHandling() == WIFI_FAIL_REBOOT) {
           global::errprintf_P(PSTR(PSTR_WIFI_EV "Disconnected: REBOOT\n"));
-          global::RebootController();
+          global::RebootController("wifilost");
           _delay(1000);
         }
 
@@ -980,7 +984,7 @@ void handleWiFiEvents(WiFiEvent_t event, system_event_info_t info) {
           if (global::g_timeWIFITryConnectCount > DEFAULT_WIFI_REBOOT_AFTER_FAILS) {
             if ( global::GetWifiFailHandling() == WIFI_FAIL_RECONNECTREBOOT) {
               global::errprintf_P(PSTR(PSTR_WIFI_EV "Reconnect failed %d times, REBOOT\n"), global::g_timeWIFITryConnectCount);
-              global::RebootController();
+              global::RebootController("wififails");
               _delay(1000);
             }
           }
@@ -989,7 +993,7 @@ void handleWiFiEvents(WiFiEvent_t event, system_event_info_t info) {
         // RECONNECT failed for too many times, perform REBOOT
         if (global::g_timeWIFITryConnectCount > DEFAULT_WIFI_FORCE_REBOOT_AFTER_FAILS) {
           global::errprintf_P(PSTR(PSTR_WIFI_EV "Reconnect failed %d times, FORCE REBOOT\n"), global::g_timeWIFITryConnectCount);
-          global::RebootController();
+          global::RebootController("wififails");
           _delay(1000);
         }
         // ---

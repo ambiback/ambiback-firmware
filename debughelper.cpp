@@ -109,7 +109,32 @@ void DebugHelper::errprintf_P(const char* pMsg, va_list va) {
 #endif
 }
 
-void DebugHelper::RebootController() {
+/* Why the firmware restarted itself, kept over the restart in the RTC memory */
+#define RESTARTNOTE_MAGIC 0x52534E31
+struct restartnote {
+  uint32_t magic;
+  uint32_t uptimeS;
+  char szWhy[24];
+};
+RTC_NOINIT_ATTR static restartnote s_restart;
+
+void DebugHelper::NoteRestart(const char* pszWhy) {
+  s_restart.uptimeS = (uint32_t)(esp_timer_get_time() / 1000000);
+  snprintf(s_restart.szWhy, sizeof(s_restart.szWhy), "%s", pszWhy);
+  s_restart.magic = RESTARTNOTE_MAGIC;
+}
+
+void debugNoteRestart(const char* pszWhy) { DebugHelper::NoteRestart(pszWhy); }
+
+bool DebugHelper::GetRestartCause(const char** ppszWhy, uint32_t* pUptimeS) {
+  if (esp_reset_reason() != ESP_RST_SW || s_restart.magic != RESTARTNOTE_MAGIC) return false;
+  s_restart.szWhy[sizeof(s_restart.szWhy) - 1] = 0;
+  *ppszWhy = s_restart.szWhy;
+  *pUptimeS = s_restart.uptimeS;
+  return true;
+}
+
+void DebugHelper::RebootController(const char* pszWhy) {
   _DBGPRINTF(PSTR("global::RebootController: Performing REBOOT now\n"));
   global::SetSerialEnabled(false);
 #if defined(ENABLE_GOVEE)
@@ -118,6 +143,7 @@ void DebugHelper::RebootController() {
   global::TogglePwrLedMsg();
   if (global::m_pEepromHelper)
     global::m_pEepromHelper->SetSettingInt("syslastmillis", millis());
+  NoteRestart(pszWhy);
   esp_restart();
   while (true) {}
 }

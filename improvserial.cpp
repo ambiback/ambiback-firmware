@@ -158,7 +158,7 @@ void ImprovSerial::HandleWifiSettings(const uint8_t* pbData, size_t stLen) {
     _delay(500);
 
     // Reboot like the "%WIFI:" command so all services start with the new network
-    global::RebootController();
+    global::RebootController("serial");
     _delay(1000);
   } else {
     global::errprintf_P(PSTR("ImprovSerial: failed to connect to SSID '%s'\n"), szSSID);

@@ -698,7 +698,7 @@ public:
   static void TogglePwrLedOff(bool bDirect); 
   static void TogglePwrLedMsg(); 
   static void ToggleCtlLedOff();   
-  static void RebootController();
+  static void RebootController(const char* pszWhy = "unknown");
   static void SetRemoteLEDMode(char *pszRemote, byte bLedMode);
   
   /* Get/Set Functions **/

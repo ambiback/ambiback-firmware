@@ -2186,8 +2186,8 @@ void global::errprintf_P(const char* pMsg, ...) {
   DebugHelper::errprintf_P(pMsg, va);
   va_end(va);
 }
-void global::RebootController() {
-  DebugHelper::RebootController();
+void global::RebootController(const char* pszWhy) {
+  DebugHelper::RebootController(pszWhy);
 }
 void global::SetRemoteLEDMode(char* pszRemote, byte bLedMode) {
   DebugHelper::SetRemoteLEDMode(pszRemote, bLedMode);

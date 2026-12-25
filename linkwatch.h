@@ -9,8 +9,9 @@
  * - the probe loses half as well: the own link is bad, connect again. If the gateway answers,
  *   only the receiver is gone (switched off, restarting) and nothing happens.
  * A gateway that never answered a ping proves nothing, then there is no new connection.
- * Pause after a new connection: 30 seconds, doubled up to 30 minutes when the link gets bad again
- * within 5 minutes after the pause. Short at first: a new connection sometimes fails again at once.
+ * Pause after a new connection: 30 seconds, 60 seconds when the link gets bad again within 5 minutes
+ * after the pause. Never longer: while the link is dead there is no light, so trying again costs
+ * nothing. (It was doubled up to 30 minutes, a bad hour then stayed dark for most of the time.)
  */
 #ifndef LINKWATCH_H
 #define LINKWATCH_H
@@ -19,7 +20,7 @@
 
 #define LINKWATCH_WINDOW 20
 #define LINKWATCH_PAUSE_MIN_MS 30000UL
-#define LINKWATCH_PAUSE_MAX_MS 1800000UL
+#define LINKWATCH_PAUSE_MAX_MS 60000UL
 #define LINKWATCH_SOON_MS 300000UL
 #define LINKWATCH_PROBE_BAD_MS 15000UL    /* at least this long between two probes of a bad link */
 #define LINKWATCH_PROBE_LEARN_MS 60000UL  /* good link: ask until the gateway answered once */

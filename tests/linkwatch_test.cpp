@@ -32,7 +32,7 @@ int main() {
     run(w, t, 20 * MIN, 1, 10); f = 0;
     n = run(w, t, 45000, 3, 1, &f); check(n == 1 && f < 45000, "bad again later: at once"); }
   { LinkWatch w; uint32_t t = 0; run(w, t, MIN, 1, 10);
-    int n = run(w, t, 60 * MIN, 0, 0); check(n >= 5 && n <= 8, "never gets better: pauses get longer"); 
+    int n = run(w, t, 60 * MIN, 0, 0); check(n >= 30 && n <= 60, "never gets better: tried again about once per minute or two"); 
     printf("     %d new connections in 60 minutes\n", n); }
   { LinkWatch w; uint32_t t = 0, f = 0; run(w, t, MIN, 1, 10); run(w, t, 40000, 0, 0);
     run(w, t, 20000, 1, 10);

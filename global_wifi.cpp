@@ -548,7 +548,7 @@ void global::HandleWifiWPS(void* pVoidEsp32wps_config) {
       } while (global::GetWifiTryWPS() && !wpsSuccess && (global::g_timeNow-timeWpsWaitStart) < DEFAULT_WPS_TIMOUT); // Loop until success or TIMEOUT hits 
       if (!wpsSuccess) {
         _DBGPRINTF(PSTR("global:HandleWifiWPS: WPS FAILED after Timeout %d', rebooting\n"), DEFAULT_WPS_TIMOUT );
-        global::RebootController(); 
+        global::RebootController("wps"); 
       }
     } else {
       _DBGPRINTF(PSTR("global:HandleWifiWPS: FAIL esp_wifi_wps_start with return '%d'/'%s'\n"), espRet, GeneralUtils::errorToString(espRet) );
@@ -570,7 +570,7 @@ void global::HandleWifiWPS(void* pVoidEsp32wps_config) {
       _yield(); 
 
       // Perform Software Reset of device
-      global::RebootController();
+      global::RebootController("wps");
       _delay(1000); 
     } else {
       _DBGPRINTF(PSTR("global:HandleWifiWPS: WPS Failed with timeout '%d'\n"), (millis() - global::g_timeWIFICheck));
@@ -628,9 +628,13 @@ void global::HandleWifiCheck() {
         // Scan available Networks
         global::WIFIScanChannels();
       } else {
-        if(WiFi.SSID().length() == 0 && !global::GetWifiTryWPS() ) {
+        /* Ten checks (seconds) in a row: the name is also empty for a moment while the WiFi connects again */
+        static byte iNoSsid = 0;
+        if (WiFi.SSID().length() == 0 && !global::GetWifiTryWPS()) iNoSsid++;
+        else iNoSsid = 0;
+        if (iNoSsid >= 10) {
           _ERRPRINTF(PSTR("global:HandleWifiCheck: FATAL ERROR, WIFI Status is CONNECTED but SSID is empty! FORCE REBOOT NOW\n"));
-          global::RebootController();
+          global::RebootController("nossid");
           _delay(1000); 
         }
       }

@@ -7,6 +7,7 @@
 #include "ambiwebserver_handlers.h"
 #include "udpserver.h"
 #include "relaypace.h"
+#include "debughelper.h"
 #include <HTTPClient.h>
 #include <list>
 #include <mutex>
@@ -1849,6 +1850,11 @@ void handleGetStatusAsJson(AsyncWebServerRequest *request){
   // Seconds since boot (64-bit timer, no wrap after 49 days) and why the device started.
   response->printf_P(PSTR("\t\"uptime\": \"%llu\",\n"), (unsigned long long)(esp_timer_get_time() / 1000000ULL));
   response->printf_P(PSTR("\t\"resetreason\": \"%s\",\n"), resetReasonStr());
+  /* The firmware restarted itself: which place in the code, and how long it had run */
+  const char* pszWhy = NULL;
+  uint32_t nRanS = 0;
+  if (DebugHelper::GetRestartCause(&pszWhy, &nRanS))
+    response->printf_P(PSTR("\t\"restartcause\": \"%s\",\n\t\"restartafter\": \"%lu\",\n"), pszWhy, (unsigned long)nRanS);
 #if defined(ESP32_RUNTIMESTATS)
   response->printf_P(PSTR("\t\"cpufreq\": \"%d\",\n"), getCpuFrequencyMhz());
   response->printf_P(PSTR("\t\"cpuxtalfreq\": \"%d\",\n"), getXtalFrequencyMhz());
