@@ -1,0 +1,51 @@
+AGENTS.md
+  s_8c11a9493c76b3::t_7fcf1099199486 330-331
+AmbiBack.Controller.ino
+  s_8c11a9493c76b3::t_7d1db07b8d4676 356,575,641,643-646,648,806,973,987,996
+ambiHTTPUpdate.cpp
+  s_8c11a9493c76b3::t_93b3de2b8241ef 27-28,353
+ambiwebserver_api.cpp
+  s_70b4884eea8cea::t_112f19193cfa19 10,1853-1857
+debughelper.cpp
+  s_8c11a9493c76b3::t_bf369d19d8db60 112-137,146
+debughelper.h
+  s_8c11a9493c76b3::t_6e2a20f3e53827 21-25
+global.cpp
+  s_8c11a9493c76b3::t_a087da4c0beb70 2189-2190
+global.h
+  s_8c11a9493c76b3::t_ddbe8c9b5a230f 701
+global_wifi.cpp
+  s_8c11a9493c76b3::t_7e92d4c74fda21 551,573,631-635,637
+improvserial.cpp
+  s_8c11a9493c76b3::t_e14a764a0d5ddc 161
+linkwatch.h
+  s_8c11a9493c76b3::t_95fe256fa0a659 12-14,23
+serialhelper.cpp
+  s_8c11a9493c76b3::t_24637695155d88 112,118,479,498
+tests/linkwatch_test.cpp
+  s_8c11a9493c76b3::t_f47a2ff0a54f46 35
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4f71de6372319b99a1563484043240b5abf57c7e",
+  "prompts": {},
+  "sessions": {
+    "s_70b4884eea8cea": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "cc470dbd-15ac-4e7a-86fb-bdf58f9543d2",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Andre Lorbach <1675286+alorbach@users.noreply.github.com>"
+    },
+    "s_8c11a9493c76b3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b062a2f8-b720-486c-8cd4-099a582d0e86",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Andre Lorbach <1675286+alorbach@users.noreply.github.com>"
+    }
+  }
+}
