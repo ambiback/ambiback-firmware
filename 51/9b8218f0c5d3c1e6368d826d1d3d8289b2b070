@@ -1,0 +1,27 @@
+AGENTS.md
+  s_8c11a9493c76b3::t_871305b0adfb2d 417
+AmbiBack.Controller.ino
+  s_8c11a9493c76b3::t_ede2e0896e0b01 625
+global.h
+  s_8c11a9493c76b3::t_a7a024df98ff85 650
+global_wifi.cpp
+  s_8c11a9493c76b3::t_199d9b0c9a6916 12-13,600-621,626-633,638-647,649-651,696-697,702,712-713,715-717
+wifiswitch.h
+  s_8c11a9493c76b3::t_dfbf8ce0ba9d1a 9-10,62
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "519b8218f0c5d3c1e6368d826d1d3d8289b2b070",
+  "prompts": {},
+  "sessions": {
+    "s_8c11a9493c76b3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b062a2f8-b720-486c-8cd4-099a582d0e86",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Andre Lorbach <1675286+alorbach@users.noreply.github.com>"
+    }
+  }
+}
