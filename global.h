@@ -638,6 +638,20 @@ public:
   static void HandleStartServers(void);
   static void WIFIScanChannels(void);
   static bool WIFIConnect(char* pszNewSSID, char* pszNewKEY);
+
+  /* Change of the WiFi network with a way back, see wifiswitch.h */
+  struct wifiswitchinfo {
+    char szMain[33], szBackup[33], szNew[33];   /* szNew: last network that was tried since the start */
+    const char* pszState;                       /* "", "trying", "ok", "failed" */
+    const char* pszReason;                      /* failed: "notfound", "password", "timeout" */
+    bool bOnBackup;
+  };
+  static void LoadWifiSwitch();
+  static const char* RequestWifiSwitch(const char* pszSsid, const char* pszKey);   /* NULL key: use the saved one. Returns the error or NULL */
+  static bool ForgetWifiBackup();
+  static void GetWifiSwitchInfo(wifiswitchinfo* pInfo);
+  static bool HoldWifiRestart();
+  static void NoteWifiDisconnect(int iReason);
   static void WIFIDisconnect(char* pszCurrentSSID);
   static bool ConnectWifiConfigured(char* szSSID, char* szKEY, bool bAsync);
 

@@ -57,6 +57,9 @@ void handleGetProvisioningAsJson(AsyncWebServerRequest *request);
 #endif
 void handleDiscover(AsyncWebServerRequest *request);
 void handleGetScanNetworksAsJson(AsyncWebServerRequest *request);
+void handleGetWifi(AsyncWebServerRequest *request);
+void handleSetWifi(AsyncWebServerRequest *request);
+void handleDeleteWifiBackup(AsyncWebServerRequest *request);
 void HandlePausedRequests();   /* main loop: answers paused /discover, scan and firmware index requests */
 void handleGetLastStatusMessageAsJson(AsyncWebServerRequest *request);
 void handleUpdate(AsyncWebServerRequest *request);

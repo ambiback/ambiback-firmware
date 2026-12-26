@@ -951,6 +951,7 @@ void handleWiFiEvents(WiFiEvent_t event, system_event_info_t info) {
       }
       break;
     case ARDUINO_EVENT_WIFI_STA_DISCONNECTED:
+      global::NoteWifiDisconnect(info.wifi_sta_disconnected.reason);
       if (global::GetWifiTryWPS()) {
         global::dbgprintf(PSTR(PSTR_WIFI_EV "WPS Mode: Disconnected\n"));
       } else {
@@ -968,7 +969,7 @@ void handleWiFiEvents(WiFiEvent_t event, system_event_info_t info) {
 
         // --- REBOOT HANDLING
         // DISCONNECTED, perform REBOOT
-        if ( global::GetWifiFailHandling() == WIFI_FAIL_REBOOT) {
+        if ( global::GetWifiFailHandling() == WIFI_FAIL_REBOOT && !global::HoldWifiRestart()) {
           global::errprintf_P(PSTR(PSTR_WIFI_EV "Disconnected: REBOOT\n"));
           global::RebootController("wifilost");
           _delay(1000);
@@ -982,7 +983,7 @@ void handleWiFiEvents(WiFiEvent_t event, system_event_info_t info) {
 
           // RECONNECT failed a few times, perform REBOOT
           if (global::g_timeWIFITryConnectCount > DEFAULT_WIFI_REBOOT_AFTER_FAILS) {
-            if ( global::GetWifiFailHandling() == WIFI_FAIL_RECONNECTREBOOT) {
+            if ( global::GetWifiFailHandling() == WIFI_FAIL_RECONNECTREBOOT && !global::HoldWifiRestart()) {
               global::errprintf_P(PSTR(PSTR_WIFI_EV "Reconnect failed %d times, REBOOT\n"), global::g_timeWIFITryConnectCount);
               global::RebootController("wififails");
               _delay(1000);

@@ -210,6 +210,7 @@ AmbiBack.Controller/
 ├── udpserver.h/cpp             # UDP network server
 ├── relaypace.h/cpp             # Relay mode: leaves LED frames out while packets pile up in the WiFi driver (ping to the receiver)
 ├── wifilog.h/cpp               # Record of the WiFi link per second for the search for faults (`/getwifilog`)
+├── wifiswitch.h                # Change of the WiFi network with a way back (no Arduino dependencies)
 ├── linkwatch.h                 # When a dead WiFi link is worth a new connection (no Arduino dependencies)
 ├── tcpserver.h/cpp             # TCP network server (optional)
 ├── serialhelper.h/cpp          # Serial input handler (optional)
@@ -413,6 +414,8 @@ WiFi events handled in `handleWiFiEvents()` function:
 - `GET /`: Main web interface
 - `GET /api/status`: System status JSON
 - `GET /getdiagasjson`: diagnosis: internal memory and PSRAM (free, largest block, lowest value since start), WiFi power save mode and channel, counters of the UDP messages sent (ok, failed, slower than 5 ms, longest and total time), state of the relay pacing (`relaypace.cpp`: allowed and incoming frames per second, ping time), WiFi radio options and their ESP-IDF return codes, run time and free stack of each task (run times count up: ask twice and take the difference)
+- `POST /setwifi` (form fields `ssid`, `password`; empty password: open network, no password field: the saved one of the main or backup network): the device restarts and tries the network for 60 seconds. Connected: it becomes the main network and the previous one the backup. Not connected or power lost: back to the main network. Later, when the network in use is gone for 3 minutes, the other one is tried, in turns; a restart begins with the main network. The restarts of `wififailhandling` wait until the backup had its turn. Rules in `wifiswitch.h`, host test `tests/wifiswitch_test.cpp`. Needs the device key when claimed.
+- `GET /getwifi`: `{"success","error","ssid","main","backup","onbackup","state","new","reason","uptime"}`. `state` since the start: empty, `trying`, `ok`, `failed`; `reason`: `notfound`, `password`, `timeout` (a guess from the driver). `POST /deletewifibackup` removes the backup. `wifiswitch` in `/getparamatersasjson` tells that these calls exist.
 - `GET /getwifilog?start=1|2`, `?stop=1`, `?last=600`: record of the WiFi link, one row per second for up to an hour in PSRAM (CSV: packets acknowledged and failed, retries, beacons, noise, other networks, disconnect reason). 2 also listens to the channel. Off after a start, see `wifilog.h`
 - `GET /api/parameters` or `GET /getparamatersasjson`: All settings JSON
 - `GET /setparam?param=<name>&value=<value>`: Parameter set (e.g. `param=setambientpreset&value=12`). Handled by `handleSetParameter` in `ambiwebserver_api.cpp`.

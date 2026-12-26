@@ -6,6 +6,8 @@
 /* First 4 EEPROM bytes are ZERO and reserved */
 /* TODO: Save Checksum of whole EEPROM into first 4 bytes */
 #define EEPROM_START              0
+#include "wifiswitch.h"
+
 #define WLAN_SSID_START           (4)
 #define WLAN_KEY_START            (WLAN_SSID_START        + WLAN_SSID_MAX)
 #define DEVICE_NAME_START         (WLAN_KEY_START         + WLAN_KEY_MAX)
@@ -84,6 +86,8 @@ public:
     void SetSettingUInt(int startaddress, unsigned int value);
     void SetSettingByte(int startaddress, byte value);
     
+    bool LoadWifiNetwork(const char* pszSsidID, const char* pszKeyID, wifinetwork& net);
+    bool SaveWifiNetwork(const char* pszSsidID, const char* pszKeyID, const wifinetwork& net);
     void SetSettingString(const char* pszSettingID, char* psz, size_t stMaxLength);
     void SetSettingString(const char* pszSettingID, char* psz, size_t  stLength, size_t stMaxLength);
     void SetSettingString(const char* pszSettingID, String str, size_t stMaxLength);

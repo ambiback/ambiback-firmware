@@ -1647,6 +1647,7 @@ void handleGetParametersAsJson(AsyncWebServerRequest *request){
   response->printf_P(PSTR("\t\"deviceappass\": \"%s\",\n"), (isAdminRequest(request) ? global::GetDeviceAPpass() : ""));
 #endif
   response->printf_P(PSTR("\t\"buttonmode\": \"%d\",\n"), global::GetButtonFunction());
+  response->printf_P(PSTR("\t\"wifiswitch\": \"1\",\n"));   /* /getwifi and /setwifi exist */
   response->printf_P(PSTR("\t\"wififailhandling\": \"%d\",\n"), global::GetWifiFailHandling());
   response->printf_P(PSTR("\t\"debugsyslogserver\": \"%s\",\n"), global::GetDebugSyslogServer());
   response->printf_P(PSTR("\t\"debugsyslogport\": \"%d\",\n"), global::GetDebugSyslogPort());
@@ -2226,6 +2227,8 @@ void handleDiscover(AsyncWebServerRequest *request) {
 
 // ---
 
+static String jsonSsid(const char* psz);
+
 /* Scan results of the asynchronous WiFi scan as JSON, same format as before */
 static void buildScanNetworksJson(String& strJson, int n) {
   strJson.reserve(32 + (n > 0 ? n * 96 : 0));
@@ -2235,13 +2238,13 @@ static void buildScanNetworksJson(String& strJson, int n) {
   } else {
     _DBGPRINTF(PSTR("WebServer::handleGetScanNetworksAsJson: %d networks found\n"), n);
     strJson += F("\t\"networks\":{\n");
-    char szLine[WLAN_SSID_MAX + 96];
+    char szLine[2 * WLAN_SSID_MAX + 96];
     for (int iIndex = 0; iIndex < n; iIndex++) {
       String strSsid = WiFi.SSID(iIndex);
       _DBGPRINTF_ULTRA(PSTR("WebServer::handleGetScanNetworksAsJson: %d SSID %s RSSI %d Encryption: %s \n"),
         iIndex, strSsid.c_str(), WiFi.RSSI(iIndex), global::GetWifiAuthTxt(WiFi.encryptionType(iIndex)));
-      snprintf_P(szLine, sizeof(szLine), PSTR("\t\t\"%d\":{\n\t\t\t\"SSID\":\"%s\",\n\t\t\t\"RSSI\":\"%d\",\n\t\t\t\"ENC\":\"%d\"\n\t\t}%s"),
-        iIndex, strSsid.c_str(), WiFi.RSSI(iIndex), WiFi.encryptionType(iIndex),
+      snprintf_P(szLine, sizeof(szLine), PSTR("\t\t\"%d\":{\n\t\t\t\"SSID\":%s,\n\t\t\t\"RSSI\":\"%d\",\n\t\t\t\"ENC\":\"%d\"\n\t\t}%s"),
+        iIndex, jsonSsid(strSsid.c_str()).c_str(), WiFi.RSSI(iIndex), WiFi.encryptionType(iIndex),
         (iIndex < n-1 ? ",\n" : "")); /* only add , if other element follows */
       strJson += szLine;
     }
@@ -2261,6 +2264,49 @@ static void startWifiScanAsync() {
 }
 
 #define WIFI_SCAN_HTTP_TIMEOUT 15000
+
+/* A network name as JSON string: any byte is allowed in a name */
+static String jsonSsid(const char* psz) {
+  String str = "\"";
+  for (; *psz != 0; psz++) {
+    if (*psz == '"' || *psz == '\\') str += '\\';
+    if ((unsigned char)*psz >= 0x20) str += *psz;
+  }
+  return str + '"';
+}
+
+static void sendWifi(AsyncWebServerRequest *request, const char* pszError) {
+  global::wifiswitchinfo info;
+  global::GetWifiSwitchInfo(&info);
+  AsyncResponseStream *response = request->beginResponseStream(APP_JSON);
+  ADD_CORS_HEADER(response);
+  response->printf_P(PSTR("{\"success\":%d,\"error\":\"%s\",\"ssid\":%s,\"main\":%s,\"backup\":%s,\"onbackup\":%d,\"state\":\"%s\",\"new\":%s,\"reason\":\"%s\",\"uptime\":%lu}\n"),
+    (pszError == NULL ? 1 : 0), (pszError == NULL ? "" : pszError), jsonSsid(global::GetWifiSSID()).c_str(), jsonSsid(info.szMain).c_str(),
+    jsonSsid(info.szBackup).c_str(), info.bOnBackup, info.pszState, jsonSsid(info.szNew).c_str(), info.pszReason, millis() / 1000);
+  request->send(response);
+}
+
+/* Networks of the device and the result of the last change since the start. Never a password. */
+void handleGetWifi(AsyncWebServerRequest *request) { sendWifi(request, NULL); }
+
+/* POST ssid, password (empty: open network; missing: the saved one of the main or backup network).
+   The device restarts, tries the network for a minute and goes back if it fails (wifiswitch.h). */
+void handleSetWifi(AsyncWebServerRequest *request) {
+  if (!requireAdmin(request)) return;
+  String strSsid = (request->hasParam("ssid", true) ? request->getParam("ssid", true)->value() : String(""));
+  const bool bKey = request->hasParam("password", true);
+  String strKey = (bKey ? request->getParam("password", true)->value() : String(""));
+  const char* pszError = "update running";
+  if (!global::GetFirmwareRunning())
+    pszError = global::RequestWifiSwitch(strSsid.c_str(), (bKey ? strKey.c_str() : NULL));
+  sendWifi(request, pszError);
+  if (pszError == NULL) global::ScheduleReboot(1500);
+}
+
+void handleDeleteWifiBackup(AsyncWebServerRequest *request) {
+  if (!requireAdmin(request)) return;
+  sendWifi(request, (global::ForgetWifiBackup() ? NULL : "in use"));
+}
 
 /* Firmware versions of the update server (<HTTP_BASE_URL>/index.json). The server answers
    over https (GitHub Pages); the TLS handshake can take seconds, so the main loop fetches

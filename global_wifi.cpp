@@ -8,6 +8,7 @@
 #include "esp_wifi.h"
 #include <GeneralUtils.h>
 #include "esp_crc.h"
+#include <mutex>
 // NAT and DHCP server headers. NAT is not available in ESP32 2.0.x.
 #if defined(ENABLE_WIFI_NAT) && !(defined(ARDUINO_ESP32_RELEASE_2_0_0) || (defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR == 2))
 # include "lwip/lwip_napt.h"
@@ -580,6 +581,108 @@ void global::HandleWifiWPS(void* pVoidEsp32wps_config) {
     global::SetWifiTryWPS(false);
   }
 }
+/* --- Change of the WiFi network, rules in wifiswitch.h ---
+   m_wifi_ssid / m_wifi_password are the network in use, s_wifiMain is the saved one. */
+static WifiSwitch s_wifiSwitch;
+static wifinetwork s_wifiMain, s_wifiBackup, s_wifiNew;
+static std::mutex s_wifiSwitchMutex;      /* loop, async_tcp */
+static const char* s_pszSwitchState = "";
+static const char* s_pszSwitchReason = "";
+static volatile int s_iLastDisconnect = 0;
+
+static void useWifiNetwork(const wifinetwork& net) {
+  global::SetWifiSSID((char*) net.ssid, false);
+  global::SetWifiPassword((char*) net.key, false);
+}
+
+/* From LoadSettings, after the main network was read */
+void global::LoadWifiSwitch() {
+  s_wifiMain.Set(global::GetWifiSSID(), global::GetWifiPassword());
+  global::m_pEepromHelper->LoadWifiNetwork("WifiBakSSID", "WifiBakKEY", s_wifiBackup);
+  if (global::m_pEepromHelper->LoadWifiNetwork("WifiNewSSID", "WifiNewKEY", s_wifiNew)) {
+    /* Out of the flash first: whatever happens now, the next start uses the main network */
+    global::m_pEepromHelper->SaveWifiNetwork("WifiNewSSID", "WifiNewKEY", wifinetwork());
+    s_wifiSwitch.StartTry(millis());
+    s_pszSwitchState = "trying";
+    useWifiNetwork(s_wifiNew);
+  }
+}
+
+const char* global::RequestWifiSwitch(const char* pszSsid, const char* pszKey) {
+  std::lock_guard<std::mutex> lock(s_wifiSwitchMutex);
+  if (s_wifiSwitch.IsTry()) return "busy";
+  if (pszKey == NULL) {
+    if (s_wifiBackup.Is(pszSsid)) pszKey = s_wifiBackup.key;
+    else if (s_wifiMain.Is(pszSsid)) pszKey = s_wifiMain.key;
+    else return "password missing";
+  }
+  const char* pszError = wifiNetworkError(pszSsid, pszKey);
+  if (pszError != NULL) return pszError;
+  wifinetwork net;
+  net.Set(pszSsid, pszKey);
+  if (!global::m_pEepromHelper->SaveWifiNetwork("WifiNewSSID", "WifiNewKEY", net)) {
+    global::m_pEepromHelper->SaveWifiNetwork("WifiNewSSID", "WifiNewKEY", wifinetwork());
+    return "not saved";
+  }
+  return NULL;
+}
+
+bool global::ForgetWifiBackup() {
+  std::lock_guard<std::mutex> lock(s_wifiSwitchMutex);
+  if (s_wifiSwitch.IsTry() || s_wifiSwitch.IsOnBackup()) return false;
+  s_wifiBackup = wifinetwork();
+  return global::m_pEepromHelper->SaveWifiNetwork("WifiBakSSID", "WifiBakKEY", s_wifiBackup);
+}
+
+void global::GetWifiSwitchInfo(wifiswitchinfo* pInfo) {
+  std::lock_guard<std::mutex> lock(s_wifiSwitchMutex);
+  strcpy(pInfo->szMain, s_wifiMain.ssid);
+  strcpy(pInfo->szBackup, s_wifiBackup.ssid);
+  strcpy(pInfo->szNew, s_wifiNew.ssid);
+  pInfo->pszState = s_pszSwitchState;
+  pInfo->pszReason = s_pszSwitchReason;
+  pInfo->bOnBackup = s_wifiSwitch.IsOnBackup();
+}
+
+/* The restarts of "If Wi-Fi is lost" wait until the backup network had its turn */
+bool global::HoldWifiRestart() { return s_wifiSwitch.HoldRestart(s_wifiBackup.Used()); }
+/* Leaving a network ourselves (8) says nothing about why it did not work */
+void global::NoteWifiDisconnect(int iReason) { if (iReason != 8) s_iLastDisconnect = iReason; }
+
+/* Every second from HandleWifiCheck */
+static void handleWifiSwitch() {
+  std::lock_guard<std::mutex> lock(s_wifiSwitchMutex);
+  const bool bBefore = s_wifiSwitch.IsOnBackup();
+  switch (s_wifiSwitch.Tick(WiFi.status() == WL_CONNECTED, s_wifiBackup.Used(), millis())) {
+    case WifiSwitch::ACCEPT:
+      _DBGPRINTF(PSTR("global:handleWifiSwitch: new network %s works, saved\n"), s_wifiNew.ssid);
+      s_pszSwitchState = "ok";
+      if (s_wifiMain.Used() && !s_wifiMain.Is(s_wifiNew.ssid)) {
+        s_wifiBackup = s_wifiMain;
+        global::m_pEepromHelper->SaveWifiNetwork("WifiBakSSID", "WifiBakKEY", s_wifiBackup);
+      }
+      s_wifiMain = s_wifiNew;
+      global::m_pEepromHelper->SaveWifiNetwork("WifiSSID", "WifiKEY", s_wifiMain);
+      return;
+    case WifiSwitch::BACK:
+      s_pszSwitchState = "failed";
+      s_pszSwitchReason = wifiFailText(s_iLastDisconnect);
+      global::errprintf_P(PSTR("global:handleWifiSwitch: no connection to %s (%s, %d), back to %s\n"), s_wifiNew.ssid, s_pszSwitchReason, s_iLastDisconnect, s_wifiMain.ssid);
+      useWifiNetwork(s_wifiMain);
+      break;
+    case WifiSwitch::OTHER:
+      useWifiNetwork(bBefore ? s_wifiMain : s_wifiBackup);
+      global::errprintf_P(PSTR("global:handleWifiSwitch: WiFi lost for minutes, now trying %s\n"), global::GetWifiSSID());
+      break;
+    default:
+      return;
+  }
+  /* HandleWifiCheck starts the connection right after this */
+  global::SetWifiTryConnect(false);
+  global::SetWifiTryReConnect(false);
+  global::g_timeWIFITryConnectCount = 0;
+}
+
 void global::HandleWifiCheck() {
 #if defined(ENABLE_WIFI_AP)
   global::HandleWifiProvisioningWindow();
@@ -592,6 +695,8 @@ void global::HandleWifiCheck() {
   } else {
     /* Update global::g_timeWIFICheck */
     global::g_timeWIFICheck = millis();
+
+    if (!global::GetWifiTryWPS()) handleWifiSwitch();
 
     /* WIFI Checking Code */
     if (WiFi.status() == WL_CONNECTED) {
@@ -952,6 +1057,13 @@ void global::SetWifiSSID(char* pszNew, bool bEpprom) {
   // Store into EEPROM
   if (bEpprom)
     global::m_pEepromHelper->SetSettingString(WLAN_SSID_START, global::m_wifi_ssid, WLAN_SSID_MAX);
+  /* Saved by WPS, serial, provisioning: this is the main network now, a try is over */
+  if (bEpprom) {
+    std::lock_guard<std::mutex> lock(s_wifiSwitchMutex);
+    s_wifiMain.Set(global::m_wifi_ssid, "");
+    s_wifiSwitch.Cancel(millis());
+    s_pszSwitchState = "";
+  }
 }
 
 void global::SetWifiPassword(char* pszNew, bool bEpprom) {
@@ -968,6 +1080,10 @@ void global::SetWifiPassword(char* pszNew, bool bEpprom) {
   // Store into EEPROM
   if (bEpprom)
     global::m_pEepromHelper->SetSettingString(WLAN_KEY_START, global::m_wifi_password, WLAN_KEY_MAX);
+  if (bEpprom) {
+    std::lock_guard<std::mutex> lock(s_wifiSwitchMutex);
+    strlcpy(s_wifiMain.key, global::m_wifi_password, sizeof(s_wifiMain.key));
+  }
 }
 
 void global::SetDeviceAPssid(char* pszNew, bool bEpprom) {
