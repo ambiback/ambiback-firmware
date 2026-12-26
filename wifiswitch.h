@@ -6,6 +6,8 @@
  * used for that start. Connected: it becomes the main network, the previous one stays as backup.
  * Not connected in time: back to the main network. A power loss during the try ends the same way.
  * Later: when the network in use is gone for some minutes, the other one is tried, in turns.
+ * Every change of the network is a restart: with the WiFi library still busy with one network, a
+ * change to another one did not work (camera controller, 2026-12-26: stuck without any network).
  */
 #ifndef WIFISWITCH_H
 #define WIFISWITCH_H
@@ -57,6 +59,7 @@ public:
 
   WifiSwitch() : m_bTry(false), m_bOnBackup(false), m_tSince(0) {}
   void StartTry(uint32_t tNow) { m_bTry = true; m_bOnBackup = false; m_tSince = tNow; }
+  void StartOnBackup(uint32_t tNow) { m_bTry = false; m_bOnBackup = true; m_tSince = tNow; }
   void Cancel(uint32_t tNow) { m_bTry = false; m_bOnBackup = false; m_tSince = tNow; }
   bool IsTry() const { return m_bTry; }
   bool IsOnBackup() const { return m_bOnBackup; }

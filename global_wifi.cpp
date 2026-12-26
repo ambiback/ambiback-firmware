@@ -9,6 +9,8 @@
 #include <GeneralUtils.h>
 #include "esp_crc.h"
 #include <mutex>
+#include "esp_timer.h"
+#include "debughelper.h"
 // NAT and DHCP server headers. NAT is not available in ESP32 2.0.x.
 #if defined(ENABLE_WIFI_NAT) && !(defined(ARDUINO_ESP32_RELEASE_2_0_0) || (defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR == 2))
 # include "lwip/lwip_napt.h"
@@ -595,16 +597,58 @@ static void useWifiNetwork(const wifinetwork& net) {
   global::SetWifiPassword((char*) net.key, false);
 }
 
+/* Kept over a software restart: which network comes next, and how the last try ended */
+#define WIFISWITCH_RTC_MAGIC 0x57535731
+struct wifiswitchrtc { uint32_t magic; uint8_t onBackup; uint8_t failed; uint16_t reason; char ssid[33]; };
+RTC_NOINIT_ATTR static wifiswitchrtc s_switchRtc;
+static esp_timer_handle_t s_hTryTimer = NULL;
+
+static void restartForWifi(bool bBackup, bool bFailed) {
+  memset(&s_switchRtc, 0, sizeof(s_switchRtc));
+  s_switchRtc.onBackup = bBackup;
+  s_switchRtc.failed = bFailed;
+  s_switchRtc.reason = (uint16_t)s_iLastDisconnect;
+  if (bFailed) strlcpy(s_switchRtc.ssid, s_wifiNew.ssid, sizeof(s_switchRtc.ssid));
+  s_switchRtc.magic = WIFISWITCH_RTC_MAGIC;
+  DebugHelper::NoteRestart("wifiswitch");
+  esp_restart();
+}
+
+/* End of the try in the timer task: does not depend on the main loop or the WiFi library */
+static void tryTimeout(void* pArg) {
+  if (s_wifiSwitch.IsTry() && WiFi.status() != WL_CONNECTED) restartForWifi(false, true);
+}
+
 /* From LoadSettings, after the main network was read */
 void global::LoadWifiSwitch() {
   s_wifiMain.Set(global::GetWifiSSID(), global::GetWifiPassword());
   global::m_pEepromHelper->LoadWifiNetwork("WifiBakSSID", "WifiBakKEY", s_wifiBackup);
+  const bool bRtc = s_switchRtc.magic == WIFISWITCH_RTC_MAGIC && esp_reset_reason() == ESP_RST_SW;
+  s_switchRtc.magic = 0;
+  if (bRtc && s_switchRtc.failed) {
+    s_switchRtc.ssid[sizeof(s_switchRtc.ssid) - 1] = 0;
+    s_wifiNew.Set(s_switchRtc.ssid, "");
+    s_pszSwitchState = "failed";
+    s_pszSwitchReason = wifiFailText(s_switchRtc.reason);
+  }
   if (global::m_pEepromHelper->LoadWifiNetwork("WifiNewSSID", "WifiNewKEY", s_wifiNew)) {
     /* Out of the flash first: whatever happens now, the next start uses the main network */
     global::m_pEepromHelper->SaveWifiNetwork("WifiNewSSID", "WifiNewKEY", wifinetwork());
-    s_wifiSwitch.StartTry(millis());
     s_pszSwitchState = "trying";
+    s_pszSwitchReason = "";
+    esp_timer_create_args_t args = {};
+    args.callback = tryTimeout;
+    args.name = "wifitry";
+    if (esp_timer_create(&args, &s_hTryTimer) != ESP_OK || esp_timer_start_once(s_hTryTimer, WIFISWITCH_TRY_MS * 1000ULL) != ESP_OK) {
+      s_pszSwitchState = "failed";      /* no way back without the timer: do not try */
+      s_pszSwitchReason = "timeout";
+      return;
+    }
+    s_wifiSwitch.StartTry(millis());
     useWifiNetwork(s_wifiNew);
+  } else if (bRtc && s_switchRtc.onBackup && s_wifiBackup.Used()) {
+    s_wifiSwitch.StartOnBackup(millis());
+    useWifiNetwork(s_wifiBackup);
   }
 }
 
@@ -649,13 +693,13 @@ bool global::HoldWifiRestart() { return s_wifiSwitch.HoldRestart(s_wifiBackup.Us
 /* Leaving a network ourselves (8) says nothing about why it did not work */
 void global::NoteWifiDisconnect(int iReason) { if (iReason != 8) s_iLastDisconnect = iReason; }
 
-/* Every second from HandleWifiCheck */
-static void handleWifiSwitch() {
+/* Every second from the main loop, also while HandleWifiCheck is switched off */
+void global::HandleWifiSwitch() {
   std::lock_guard<std::mutex> lock(s_wifiSwitchMutex);
   const bool bBefore = s_wifiSwitch.IsOnBackup();
   switch (s_wifiSwitch.Tick(WiFi.status() == WL_CONNECTED, s_wifiBackup.Used(), millis())) {
     case WifiSwitch::ACCEPT:
-      _DBGPRINTF(PSTR("global:handleWifiSwitch: new network %s works, saved\n"), s_wifiNew.ssid);
+      _DBGPRINTF(PSTR("global:HandleWifiSwitch: new network %s works, saved\n"), s_wifiNew.ssid);
       s_pszSwitchState = "ok";
       if (s_wifiMain.Used() && !s_wifiMain.Is(s_wifiNew.ssid)) {
         s_wifiBackup = s_wifiMain;
@@ -665,22 +709,15 @@ static void handleWifiSwitch() {
       global::m_pEepromHelper->SaveWifiNetwork("WifiSSID", "WifiKEY", s_wifiMain);
       return;
     case WifiSwitch::BACK:
-      s_pszSwitchState = "failed";
-      s_pszSwitchReason = wifiFailText(s_iLastDisconnect);
-      global::errprintf_P(PSTR("global:handleWifiSwitch: no connection to %s (%s, %d), back to %s\n"), s_wifiNew.ssid, s_pszSwitchReason, s_iLastDisconnect, s_wifiMain.ssid);
-      useWifiNetwork(s_wifiMain);
-      break;
+      restartForWifi(false, true);
+      return;
     case WifiSwitch::OTHER:
-      useWifiNetwork(bBefore ? s_wifiMain : s_wifiBackup);
-      global::errprintf_P(PSTR("global:handleWifiSwitch: WiFi lost for minutes, now trying %s\n"), global::GetWifiSSID());
-      break;
+      global::errprintf_P(PSTR("global:HandleWifiSwitch: WiFi lost for minutes, restart with %s\n"), (bBefore ? s_wifiMain.ssid : s_wifiBackup.ssid));
+      restartForWifi(!bBefore, false);
+      return;
     default:
       return;
   }
-  /* HandleWifiCheck starts the connection right after this */
-  global::SetWifiTryConnect(false);
-  global::SetWifiTryReConnect(false);
-  global::g_timeWIFITryConnectCount = 0;
 }
 
 void global::HandleWifiCheck() {
@@ -695,8 +732,6 @@ void global::HandleWifiCheck() {
   } else {
     /* Update global::g_timeWIFICheck */
     global::g_timeWIFICheck = millis();
-
-    if (!global::GetWifiTryWPS()) handleWifiSwitch();
 
     /* WIFI Checking Code */
     if (WiFi.status() == WL_CONNECTED) {

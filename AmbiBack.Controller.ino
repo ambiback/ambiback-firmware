@@ -622,6 +622,7 @@ beginLoop:
     /* CHeck WPS / WIFI */
     global::HandleWifiWPS(&esp32wps_config);
     global::HandleWifiCheck();
+    if (!global::GetWifiTryWPS() && !global::GetFirmwareRunning()) global::HandleWifiSwitch();
 
     /* Flush Serial messages every second only */
     global::flushserial(); 

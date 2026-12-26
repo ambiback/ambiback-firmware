@@ -647,6 +647,7 @@ public:
     bool bOnBackup;
   };
   static void LoadWifiSwitch();
+  static void HandleWifiSwitch();
   static const char* RequestWifiSwitch(const char* pszSsid, const char* pszKey);   /* NULL key: use the saved one. Returns the error or NULL */
   static bool ForgetWifiBackup();
   static void GetWifiSwitchInfo(wifiswitchinfo* pInfo);
