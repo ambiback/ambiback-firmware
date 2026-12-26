@@ -1,0 +1,39 @@
+AGENTS.md
+  s_8c11a9493c76b3::t_069cc9934bba52 213,417-418
+AmbiBack.Controller.ino
+  s_8c11a9493c76b3::t_fea01ab71f7cc6 954,972,986
+ambiwebserver.cpp
+  s_8c11a9493c76b3::t_a727abf1d3a599 402-404
+ambiwebserver_api.cpp
+  s_8c11a9493c76b3::t_f573e4453b4f6a 1650,2230-2231,2241,2246-2247,2268-2310
+ambiwebserver_handlers.h
+  s_8c11a9493c76b3::t_16858c113d6b72 60-62
+eepromhelper.cpp
+  s_8c11a9493c76b3::t_77b852e1a6e67e 12,49-51,852-872
+eepromhelper.h
+  s_8c11a9493c76b3::t_8d3fb46429c52d 9-10,89-90
+global.h
+  s_8c11a9493c76b3::t_4036ec8d3039c1 641-654
+global_wifi.cpp
+  s_8c11a9493c76b3::t_ec8b64d1a06aab 11,584-685,699-700,1060-1066,1083-1086
+tests/wifiswitch_test.cpp
+  s_8c11a9493c76b3::t_6773e4cca94cad 1-59
+wifiswitch.h
+  s_8c11a9493c76b3::t_8e1f5e3e52a375 1-86
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f8ba525465b22a3da944d9e5db6f4bc0b2154e02",
+  "prompts": {},
+  "sessions": {
+    "s_8c11a9493c76b3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b062a2f8-b720-486c-8cd4-099a582d0e86",
+        "model": "unknown"
+      },
+      "human_author": "Andre Lorbach <1675286+alorbach@users.noreply.github.com>"
+    }
+  }
+}
