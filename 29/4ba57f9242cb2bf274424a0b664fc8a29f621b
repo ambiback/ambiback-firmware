@@ -1,0 +1,33 @@
+AGENTS.md
+  s_8c11a9493c76b3::t_efee34513035f2 333-334
+AmbiBack.Controller.ino
+  s_8c11a9493c76b3::t_9199b664e8d4ce 940,959-960
+ambiwebserver_api.cpp
+  s_8c11a9493c76b3::t_15b7dd064053e8 502,678-685,1696,2148-2150,2375
+eepromhelper.cpp
+  s_8c11a9493c76b3::t_84a239e3c8bff0 105
+global.cpp
+  s_8c11a9493c76b3::t_938e97eb36a9ef 144
+global.h
+  s_8c11a9493c76b3::t_b2d3d10241d300 759-762,1050
+global_wifi.cpp
+  s_8c11a9493c76b3::t_f9ca2825f9ebaa 51-72,139,717-721,750-763,779-791,836-873,875-876,878-895,897-901,904-905,908-912,914-916,918-928,931-938
+relaypace.cpp
+  s_8c11a9493c76b3::t_ddc3b655d0d987 268
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "294ba57f9242cb2bf274424a0b664fc8a29f621b",
+  "prompts": {},
+  "sessions": {
+    "s_8c11a9493c76b3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b062a2f8-b720-486c-8cd4-099a582d0e86",
+        "model": "unknown"
+      },
+      "human_author": "Andre Lorbach <1675286+alorbach@users.noreply.github.com>"
+    }
+  }
+}
