@@ -14,6 +14,7 @@
 #define GOVEE_ENABLE_MS 20000        /* the light leaves segments mode after about a minute without it */
 #define GOVEE_REFRESH_MS 1000        /* send the same colors again: UDP can get lost */
 #define GOVEE_SINGLE_MS 100          /* colorwc at most 10 times per second */
+#define GOVEE_TEST_MS 150            /* test light: a change of the settings shows at once */
 #define GOVEE_KEEP_STATE_MS 5000     /* started again this soon: the state read before still counts */
 #define GOVEE_RETRY_MS 250           /* pause after a packet that could not be sent */
 #define GOVEE_GIVE_UP_MS 3000        /* stop commands: how long to try again */
@@ -39,16 +40,18 @@ public:
   uint8_t Fps() const { return m_bFps; }
 
   /* bWant: the LED mode has colors for lamps. pFrame: colors of the strip, NULL while there are
-     none yet; uSeq changes with every new frame. iFrameMs: shortest time between two frames. */
-  void Tick(uint32_t uNow, const GoveeConfig& cfg, bool bWant, const LampFrame* pFrame, uint32_t uSeq,
+     none yet; uSeq changes with every new frame. iFrameMs: shortest time between two frames.
+     bTest: show the test colors of two bars, also without a frame and when switched off. */
+  void Tick(uint32_t uNow, const GoveeConfig& cfg, bool bWant, bool bTest, const LampFrame* pFrame, uint32_t uSeq,
             int iFrameMs, GoveeBuffers& buf, GoveeSend pSend, void* pCtx) {
     CountFps(uNow);
-    bWant = bWant && cfg.enabled && cfg.ip[0];
+    bTest = bTest && cfg.mode == GOVEE_MODE_BARS;
+    bWant = cfg.ip[0] && (bTest || (bWant && cfg.enabled));
     /* The own copy of address and mode stays until the light is put back */
     const bool bKeep = bWant && strcmp(cfg.ip, m_run.ip) == 0 && cfg.mode == m_run.mode;
 
     if (m_state == GOVEE_IDLE) {
-      if (!bWant || pFrame == NULL) return;
+      if (!bWant || (pFrame == NULL && !bTest)) return;
       const bool bKnown = m_bBefore && strcmp(cfg.ip, m_run.ip) == 0 && uNow - m_uStopped < GOVEE_KEEP_STATE_MS;
       m_run = cfg;
       m_iTries = 0;
@@ -77,7 +80,7 @@ public:
     if ((m_state == GOVEE_START || m_state == GOVEE_STREAM) && !bKeep)
       Enter(GOVEE_STOP, uNow + GOVEE_GAP_MS);
     if (m_state == GOVEE_START || m_state == GOVEE_STOP) Commands(uNow, buf, pSend, pCtx);
-    if (m_state == GOVEE_STREAM && pFrame != NULL) Stream(uNow, cfg, *pFrame, uSeq, iFrameMs, buf, pSend, pCtx);
+    if (m_state == GOVEE_STREAM && (pFrame != NULL || bTest)) Stream(uNow, cfg, (bTest ? NULL : pFrame), uSeq, iFrameMs, buf, pSend, pCtx);
   }
 
   /* Answer to devStatus from the address of this light */
@@ -125,7 +128,7 @@ private:
 
   /* Command of a step; 0 = nothing to do in this step, -1 = no more steps */
   int Command(char* sz, size_t st) const {
-    const bool bSegments = (m_run.mode == GOVEE_MODE_SEGMENTS);
+    const bool bSegments = (m_run.mode != GOVEE_MODE_SINGLE);
     const bool bState = m_bBefore && !m_bLate;
     if (m_state == GOVEE_START) {
       switch (m_iStep) {
@@ -173,10 +176,11 @@ private:
     }
   }
 
-  void Stream(uint32_t uNow, const GoveeConfig& cfg, const LampFrame& f, uint32_t uSeq, int iFrameMs,
+  /* pFrame NULL: test colors */
+  void Stream(uint32_t uNow, const GoveeConfig& cfg, const LampFrame* pFrame, uint32_t uSeq, int iFrameMs,
               GoveeBuffers& buf, GoveeSend pSend, void* pCtx) {
     if (!Due(uNow)) return;
-    const bool bSegments = (m_run.mode == GOVEE_MODE_SEGMENTS);
+    const bool bSegments = (m_run.mode != GOVEE_MODE_SINGLE);
     int iLen = 0;
     if (m_bFullBrightness) {
       m_bFullBrightness = false;
@@ -194,15 +198,18 @@ private:
     }
 
     if (!bSegments && iFrameMs < GOVEE_SINGLE_MS) iFrameMs = GOVEE_SINGLE_MS;
+    if (pFrame == NULL) iFrameMs = GOVEE_TEST_MS;
     const uint32_t uPassed = uNow - m_uFrame;
-    const bool bRefresh = uPassed >= GOVEE_REFRESH_MS;
+    const bool bRefresh = uPassed >= (pFrame == NULL ? GOVEE_TEST_MS : GOVEE_REFRESH_MS);
     if (uPassed < (uint32_t)iFrameMs || (uSeq == m_uSeq && !bRefresh)) return;
     if (bSegments) {
-      const int n = lampMapSegments(f, cfg.layout, buf.rgb, GOVEE_MAX_SEGMENTS);
+      const int n = (pFrame == NULL ? lampTestBars(cfg.bars, buf.rgb, GOVEE_MAX_SEGMENTS) :
+        m_run.mode == GOVEE_MODE_BARS ? lampMapBars(*pFrame, cfg.bars, buf.rgb, GOVEE_MAX_SEGMENTS) :
+        lampMapSegments(*pFrame, cfg.layout, buf.rgb, GOVEE_MAX_SEGMENTS));
       lampScale(buf.rgb, n, cfg.brightness);
       iLen = goveeRazerColors(buf.rgb, n, buf.packet, sizeof(buf.packet));
     } else {
-      lampMapSingle(f, cfg.layout, buf.rgb);
+      lampMapSingle(*pFrame, cfg.layout, buf.rgb);
       lampScale(buf.rgb, 1, cfg.brightness);
       if (!bRefresh && memcmp(buf.rgb, m_aColor, 3) == 0) { m_uSeq = uSeq; return; }
       memcpy(m_aColor, buf.rgb, 3);

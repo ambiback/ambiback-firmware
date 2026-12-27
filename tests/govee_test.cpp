@@ -205,6 +205,8 @@ struct Sim {
   uint32_t uSeq;
   bool bWant, bFrames;
   int iColors;
+  bool bTest, bNoFrame;
+  std::vector<uint8_t> last;    /* last colors in segments mode */
 };
 static bool simSend(void* p, const char* pszIp, const char* pData, int n) {
   Sim& s = *(Sim*)p;
@@ -222,14 +224,14 @@ static bool simSend(void* p, const char* pszIp, const char* pData, int n) {
     s.iColors++;
   } else if (j.find("uwABsQEK") != std::string::npos) s.bRazer = true;
   else if (j.find("uwABsQAL") != std::string::npos) s.bRazer = false;
-  else if (j.find("razer") != std::string::npos) s.iColors++;
+  else if (j.find("razer") != std::string::npos) { s.iColors++; s.last = razer(j); }
   else if (j.find("devStatus") != std::string::npos && s.bAnswer) s.light.OnStatus(s.state);
   return true;
 }
 static void run(Sim& s, uint32_t uMs, uint32_t uStep = 7) {
   for (uint32_t t = 0; t < uMs; t += uStep, s.t += uStep) {
     if (s.bFrames) { s.uSeq++; for (int i = 0; i < s.frame.count; i++) s.frame.rgb[i * 3 + 2] = (uint8_t)(s.uSeq * 3); }
-    s.light.Tick(s.t, s.cfg, s.bWant, &s.frame, s.uSeq, 40, s.buf, simSend, &s);
+    s.light.Tick(s.t, s.cfg, s.bWant, s.bTest, (s.bNoFrame ? NULL : &s.frame), s.uSeq, 40, s.buf, simSend, &s);
   }
 }
 static Sim sim(uint8_t bMode) {
@@ -382,6 +384,96 @@ static void light() {
   check(s.light.State() == GOVEE_IDLE && count(s, "devStatus") == (int)s.sent.size(), "stopped before the start: nothing changed at the light");
 }
 
+static void bars() {
+  /* r = side * 10, g = clockwise position: right side from the top down, left side from the bottom up */
+  uint8_t out[GOVEE_MAX_SEGMENTS * 3];
+  bool bOk = true, bMore = true;
+  for (uint8_t d = 1; d <= 8; d++)
+    for (int m = 0; m < 8; m++) {
+      const LampFrame f = strip(d, 20, 12);
+      LampBars b = { 4, (uint8_t)(m & 1), (uint8_t)((m >> 1) & 1), (uint8_t)(m >> 2) };
+      bOk = bOk && lampMapBars(f, b, out, GOVEE_MAX_SEGMENTS) == 8;
+      for (int i = 0; i < 8; i++) {
+        const bool bLeft = (i < 4) != (b.swapped == 1);
+        const int iTop = (bLeft ? b.leftflip : b.rightflip) ? 3 - i % 4 : i % 4;
+        bOk = bOk && out[i * 3] == (bLeft ? 30 : 10) && out[i * 3 + 1] == (bLeft ? 10 - 3 * iTop : 1 + 3 * iTop);
+      }
+      b.segments = 24;
+      bMore = bMore && lampMapBars(f, b, out, GOVEE_MAX_SEGMENTS) == 48 && out[1] <= 11 && out[47 * 3 + 1] <= 11;
+    }
+  check(bOk, "bars: each segment shows its place, for every strip direction, swapped and upside down");
+  check(bMore, "bars: more segments than LEDs");
+  LampBars b = { 2, 0, 0, 0 };
+  LampFrame f = strip(6, 10, 0);
+  check(lampMapBars(f, b, out, GOVEE_MAX_SEGMENTS) == 4 && out[0] == 10 && out[9] == 10, "bars: strip without sides gives its average");
+  check(lampMapBars(f, b, out, 3) == 0 && lampTestBars(b, out, 3) == 0, "bars: too small buffer is refused");
+  b.rightflip = 1;
+  lampTestBars(b, out, GOVEE_MAX_SEGMENTS);
+  check(out[0] == 255 && out[2] == 255 && out[3] == 0 && out[5] == 255 && out[6] == 255 && out[8] == 0 && out[9] == 255 && out[11] == 255, "bars: test light");
+  b = { 1, 1, 0, 0 };
+  check(lampTestBars(b, out, GOVEE_MAX_SEGMENTS) == 2 && out[0] == 255 && out[2] == 0 && out[5] == 255, "bars: test light with one segment has no white");
+
+  GoveeConfig c, r;
+  char sz[GOVEE_CONFIG_MAX];
+  goveeDefaults(&c);
+  strcpy(c.ip, "192.168.1.23"); strcpy(c.sku, "H6056");
+  goveeUseModel(&c, 15);
+  check(c.mode == GOVEE_MODE_BARS && c.bars.segments == 6 && lampSegments(c.layout) == 12, "model: H6056 is two bars, the number of the account does not count");
+  c.bars = { 7, 1, 0, 1 };
+  check(goveeConfigWrite(c, sz, sizeof(sz)) > 0 && sz[0] == '2' && goveeConfigRead(sz, &r) && !memcmp(&c, &r, sizeof(c)), "bars: settings are read back as written");
+  c.mode = GOVEE_MODE_SEGMENTS; c.bars = { 6, 0, 0, 0 }; goveeSuggestLayout(16, &c.layout);
+  check(goveeConfigWrite(c, sz, sizeof(sz)) > 0 && goveeConfigRead(sz, &r) && r.mode == GOVEE_MODE_SEGMENTS, "bars: segments mode chosen by the user stays");
+  check(goveeConfigRead("1;1;0;80;5;3;5;3;7;192.168.1.5;a;H6056;TV", &r) && r.mode == GOVEE_MODE_BARS && r.bars.segments == 6 && r.brightness == 80, "bars: settings of an older version change to two bars");
+  check(goveeConfigRead("1;1;0;80;6;0;6;0;7;192.168.1.5;a;H6056;TV", &r) && r.mode == GOVEE_MODE_SEGMENTS && r.layout.side[0] == 6, "bars: a layout set by the user stays");
+  check(goveeConfigRead("1;1;0;80;5;3;5;3;7;192.168.1.5;a;H619A;TV", &r) && lampSegments(r.layout) == 16, "model: saved strip is not changed");
+  goveeConfigWrite(r, sz, sizeof(sz));
+  check(sz[0] == '1', "settings without bars stay readable for older firmware");
+  bOk = true;
+  for (const char* p : { "2;1;2;100;5;3;5;3;7;6;0;0;192.168.1.5;;;", "2;1;2;100;5;3;5;3;7;0;0;0;0;192.168.1.5;;;", "2;1;2;100;5;3;5;3;7;31;0;0;0;192.168.1.5;;;", "2;1;2;100;5;3;5;3;7;6;2;0;0;192.168.1.5;;;", "1;1;3;100;5;3;5;3;7;192.168.1.5;;;", "3;1;0;100;5;3;5;3;7;192.168.1.5;;;" })
+    bOk = bOk && !goveeConfigRead(p, &r);
+  check(bOk, "bars: broken settings are refused");
+  goveeDefaults(&c); strcpy(c.sku, "H619A"); goveeUseModel(&c, 15);
+  check(c.mode == GOVEE_MODE_SEGMENTS && lampSegments(c.layout) == 20 && c.bars.segments == 10, "model: known strip");
+  goveeDefaults(&c); strcpy(c.sku, "H9999"); goveeUseModel(&c, 0);
+  check(goveeUntouched(c), "model: unknown model without account changes nothing");
+  goveeUseModel(&c, 128);
+  check(lampSegments(c.layout) == 128 && c.bars.segments == GOVEE_MAX_BAR_SEGMENTS && goveeConfigValid(c), "model: segments of the account");
+  goveeDefaults(&c); memset(c.ip, '1', 3); strcpy(c.ip, "192.168.100.123"); memset(c.id, 'x', sizeof(c.id) - 1); memset(c.sku, 'y', sizeof(c.sku) - 1); memset(c.name, 'z', sizeof(c.name) - 1);
+  c.mode = GOVEE_MODE_BARS; c.bars = { 30, 1, 1, 1 }; c.layout.side[0] = 100; c.layout.side[1] = 10; c.layout.side[2] = 10; c.layout.side[3] = 8;
+  check(goveeConfigWrite(c, sz, sizeof(sz)) > 0 && goveeConfigRead(sz, &r) && !memcmp(&c, &r, sizeof(c)), "bars: longest settings fit");
+
+  Sim s = sim(GOVEE_MODE_BARS);
+  s.cfg.bars.segments = 5;
+  run(s, 1000);
+  check(s.bRazer && s.last.size() == (size_t)GOVEE_RAZER_RAW(10) && s.last[5] == 10 && s.last[6] == 30 && s.last[6 + 15] == 10, "bars: colors of both sides are sent");
+  s.bWant = false;
+  run(s, 1500);
+  check(!s.bRazer && !s.state.on && s.state.brightness == 30, "bars: stop, light is as it was");
+
+  s = sim(GOVEE_MODE_BARS);
+  s.bWant = false; s.bNoFrame = true; s.cfg.enabled = 0;
+  run(s, 500);
+  const bool bQuiet = s.sent.empty();
+  s.bTest = true;
+  run(s, 1500);
+  check(bQuiet && s.bRazer && s.state.brightness == 100 && s.last.size() == (size_t)GOVEE_RAZER_RAW(12) && s.last[6] == 255 && s.last[9] == 0 && s.last[11] == 255, "test light runs while everything is off");
+  s.cfg.bars.swapped = 1;
+  run(s, 200);
+  check(s.last[9] == 255 && s.last[11] == 0, "test light: a change shows at once");
+  s.bTest = false;
+  run(s, 1500);
+  check(s.light.State() == GOVEE_IDLE && !s.bRazer && !s.state.on && s.state.brightness == 30, "test light: afterwards the light is as it was");
+  s = sim(GOVEE_MODE_BARS);
+  run(s, 1000); s.bTest = true; run(s, 500);
+  const bool bShown = s.last[6] == 255;
+  s.bTest = false; s.sent.clear(); run(s, 500);
+  check(bShown && s.last[6] == 30 && count(s, "turn") == 0 && s.light.State() == GOVEE_STREAM, "test light while the light runs");
+  s = sim(GOVEE_MODE_SEGMENTS);
+  s.bWant = false; s.bTest = true;
+  run(s, 1000);
+  check(s.sent.empty(), "test light only for two bars");
+}
+
 static std::string field(const std::string& name, const std::string& rest) { return "{\"fieldName\":\"" + name + "\"," + rest + "}"; }
 static std::string options(int n) {
   std::string s = "\"options\":[";
@@ -448,6 +540,7 @@ int main() {
   settings();
   mapping();
   light();
+  bars();
   cloud();
   printf(g_iFail ? "%d FAILED\n" : "all ok\n", g_iFail);
   return g_iFail ? 1 : 0;
