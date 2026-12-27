@@ -19,6 +19,8 @@
 #define GOVEE_FPS_DEFAULT 25
 #define GOVEE_SAVE_DELAY_MS 2000 /* write settings this long after the last change */
 #define GOVEE_SEARCH_MS 3000
+#define GOVEE_TEST_SECONDS 15    /* test light of two bars */
+#define GOVEE_TEST_SECONDS_MAX 60
 #define GOVEE_SHUTDOWN_MS 1500   /* longest wait for the lights before a restart */
 #define GOVEE_TASK_STACK 4608
 #define GOVEE_TASK_RETRY_MS 5000
@@ -63,6 +65,10 @@ public:
   int FindSlot(const char* pszIp, bool bOrFree);
   void DeleteConfig(int iSlot);
   GoveeRuntime GetRuntime(int iSlot) const { return m_runtime[iSlot]; }
+
+  /* Test colors on a light with two bars, also while the LEDs are off. 0 ends them. */
+  void StartTest(int iSlot, int iSeconds);
+  int GetTestSeconds(int iSlot);           /* that are left */
 
   /* Search: starts it, the result is polled. pszIp NULL = whole network. */
   void StartSearch(const char* pszIp);
@@ -112,10 +118,11 @@ private:
   volatile bool m_bTaskFailed;             /* no memory or socket at m_uTaskFailed: wait before the next try */
   uint32_t m_uTaskFailed;
 
-  SemaphoreHandle_t m_mutex;               /* m_config, m_found, m_bDirty, search request */
+  SemaphoreHandle_t m_mutex;               /* m_config, m_found, m_bDirty, m_uTest.., search request */
   GoveeConfig m_config[GOVEE_MAX_LIGHTS];
   bool m_bDirty[GOVEE_MAX_LIGHTS];
   uint32_t m_uChanged;
+  uint32_t m_uTestStart[GOVEE_MAX_LIGHTS], m_uTestMs[GOVEE_MAX_LIGHTS];   /* m_uTestMs 0 = no test */
   GoveeFound m_found[GOVEE_MAX_FOUND];
   int m_iFound;
   bool m_bSearchRequest;

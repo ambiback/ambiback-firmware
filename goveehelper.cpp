@@ -13,6 +13,7 @@ struct GoveeWork {
   int iSocket;
   GoveeBuffers buf;
   GoveeConfig config[GOVEE_MAX_LIGHTS];
+  bool bTest[GOVEE_MAX_LIGHTS];
   LampFrame frame;
   uint32_t uFrameSeq, uFrameTime;
   char rx[513];
@@ -64,6 +65,8 @@ GoveeHelper::GoveeHelper()
   memset(m_config, 0, sizeof(m_config));
   memset(m_szApiKey, 0, sizeof(m_szApiKey));
   memset(m_bDirty, 0, sizeof(m_bDirty));
+  memset(m_uTestStart, 0, sizeof(m_uTestStart));
+  memset(m_uTestMs, 0, sizeof(m_uTestMs));
   memset(m_found, 0, sizeof(m_found));
   memset(m_szSearchIp, 0, sizeof(m_szSearchIp));
   memset(m_runtime, 0, sizeof(m_runtime));
@@ -110,6 +113,22 @@ void GoveeHelper::DeleteConfig(int iSlot) {
   GoveeConfig cfg;
   memset(&cfg, 0, sizeof(cfg));
   this->SetConfig(iSlot, cfg);
+}
+
+void GoveeHelper::StartTest(int iSlot, int iSeconds) {
+  this->Lock();
+  m_uTestStart[iSlot] = millis();
+  m_uTestMs[iSlot] = (uint32_t)iSeconds * 1000;
+  this->Unlock();
+}
+
+int GoveeHelper::GetTestSeconds(int iSlot) {
+  this->Lock();
+  const uint32_t uPassed = millis() - m_uTestStart[iSlot];
+  if (uPassed >= m_uTestMs[iSlot]) m_uTestMs[iSlot] = 0;
+  const int iLeft = (m_uTestMs[iSlot] ? (int)((m_uTestMs[iSlot] - uPassed + 999) / 1000) : 0);
+  this->Unlock();
+  return iLeft;
 }
 
 int GoveeHelper::FindSlot(const char* pszIp, bool bOrFree) {
@@ -178,6 +197,7 @@ void GoveeHelper::AddFound(const char* pszIp, const GoveeFound& found) {
     snprintf(c.ip, sizeof(c.ip), "%s", pszIp);
     snprintf(c.id, sizeof(c.id), "%s", found.id);
     snprintf(c.sku, sizeof(c.sku), "%s", found.sku);
+    if (bNamed && goveeUntouched(c) && goveeModel(c.sku) != NULL) goveeUseModel(&c, 0);
     this->NameFromCloud(i);
     m_bDirty[i] = true;
     m_uChanged = millis();
@@ -269,8 +289,9 @@ bool GoveeHelper::IsNeeded() {
   if (m_bShutdown) return false;
   const bool bActive = this->IsActive();
   bool bNeeded = false;
+  for (int i = 0; i < GOVEE_MAX_LIGHTS; i++) bNeeded = bNeeded || this->GetTestSeconds(i) > 0;
   this->Lock();
-  bNeeded = m_bSearchRequest;
+  bNeeded = bNeeded || m_bSearchRequest;
   for (int i = 0; i < GOVEE_MAX_LIGHTS && bActive; i++)
     bNeeded = bNeeded || (m_config[i].ip[0] && m_config[i].enabled);
   this->Unlock();
@@ -312,6 +333,7 @@ void GoveeHelper::Task() {
     this->Lock();
     memcpy(w->config, m_config, sizeof(w->config));
     this->Unlock();
+    for (int i = 0; i < GOVEE_MAX_LIGHTS; i++) w->bTest[i] = (!m_bShutdown && this->GetTestSeconds(i) > 0);
     if (w->uFrameSeq != m_uFrameSeq) {
       portENTER_CRITICAL(&m_frameMux);
       w->frame = m_frame;
@@ -330,7 +352,7 @@ void GoveeHelper::Task() {
     bool bBusy = (m_search == GOVEE_SEARCH_RUNNING && !m_bShutdown);
     for (int i = 0; i < GOVEE_MAX_LIGHTS; i++) {
       GoveeLight& l = m_light[i];
-      l.Tick(uNow, w->config[i], bActive, (bFrame ? &w->frame : NULL), w->uFrameSeq, iFrameMs, w->buf, goveeSendLight, w);
+      l.Tick(uNow, w->config[i], bActive, w->bTest[i], (bFrame ? &w->frame : NULL), w->uFrameSeq, iFrameMs, w->buf, goveeSendLight, w);
       GoveeRuntime& r = m_runtime[i];
       r.state = (uint8_t)l.State();
       r.answered = l.Answered();

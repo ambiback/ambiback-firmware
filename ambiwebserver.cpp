@@ -391,6 +391,7 @@ void AmbiWebServer::InitServer() {
   pWebServer->on(PSTR("/addgoveelight"), HTTP_GET, &handleAddGoveeLight);
   pWebServer->on(PSTR("/setgoveelight"), HTTP_GET, &handleSetGoveeLight);
   pWebServer->on(PSTR("/deletegoveelight"), HTTP_GET, &handleDeleteGoveeLight);
+  pWebServer->on(PSTR("/testgoveelight"), HTTP_GET, &handleTestGoveeLight);                           // shows which of two bars is where
   pWebServer->on(PSTR("/setgoveekey"), HTTP_GET, &handleSetGoveeKey);                                  // API key of the Govee account
   pWebServer->on(PSTR("/goveecloud"), HTTP_GET, &handleGoveeCloud);                                    // names and segments from the account
 # endif

@@ -33,6 +33,9 @@
 
 #define GOVEE_MODE_SEGMENTS 0
 #define GOVEE_MODE_SINGLE 1
+#define GOVEE_MODE_BARS 2        /* two light bars that are one device, for example H6056 */
+#define GOVEE_MAX_BAR_SEGMENTS 30
+#define GOVEE_BAR_SEGMENTS 6     /* of one bar, when nothing is known */
 
 static const char GOVEE_SCAN[] = "{\"msg\":{\"cmd\":\"scan\",\"data\":{\"account_topic\":\"reserve\"}}}";
 static const char GOVEE_STATUS[] = "{\"msg\":{\"cmd\":\"devStatus\",\"data\":{}}}";
@@ -59,7 +62,8 @@ struct GoveeConfig {
   uint8_t enabled;
   uint8_t mode;          /* GOVEE_MODE_* */
   uint8_t brightness;    /* 1..100 percent */
-  LampLayout layout;
+  LampLayout layout;     /* GOVEE_MODE_SEGMENTS and GOVEE_MODE_SINGLE */
+  LampBars bars;         /* GOVEE_MODE_BARS */
 };
 
 /* --- Requests ----------------------------------------------------------------------- */
@@ -266,26 +270,77 @@ inline void goveeDefaults(GoveeConfig* p) {
   p->layout.side[LAMP_TOP] = p->layout.side[LAMP_BOTTOM] = 5;
   p->layout.side[LAMP_LEFT] = p->layout.side[LAMP_RIGHT] = 3;
   p->layout.direction = 7;   /* from the bottom left upwards, clockwise */
+  p->bars.segments = GOVEE_BAR_SEGMENTS;
+}
+
+/* A first layout for a light: the segments spread like goveeDefaults does (5, 3, 5, 3) */
+inline void goveeSuggestLayout(int iSegments, LampLayout* p) {
+  if (iSegments < 1 || iSegments > GOVEE_MAX_SEGMENTS) return;
+  const int iSide = iSegments * 3 / 16;
+  const int iRest = iSegments - 2 * iSide;
+  p->side[LAMP_LEFT] = p->side[LAMP_RIGHT] = (uint8_t)iSide;
+  p->side[LAMP_BOTTOM] = (uint8_t)(iRest / 2);
+  p->side[LAMP_TOP] = (uint8_t)(iRest - iRest / 2);
+}
+
+/* Models with a known number of segments (measured, stated by Govee or reported by users), the LAN
+   API does not tell it. The same list is in AmbiBack PC, CDeviceGovee.SegmentsOf. */
+struct GoveeModel { char sku[6]; uint8_t segments; bool bars; };
+
+inline const GoveeModel* goveeModel(const char* pszSku) {
+  static const GoveeModel aModel[] = {
+    { "H6056", 12, true }, { "H6047", 10, true },
+    { "H619A", 20, false }, { "H61F5", 50, false }, { "H61C3", 42, false }, { "H61D3", 15, false },
+    { "H6020", 15, false }, { "H7025", 15, false }, { "H7076", 15, false }, { "H60A4", 11, false } };
+  for (size_t i = 0; i < sizeof(aModel) / sizeof(aModel[0]); i++)
+    if (strcmp(aModel[i].sku, pszSku) == 0) return &aModel[i];
+  return NULL;
+}
+
+/* First layout of a light by its model, or by the number of segments of the Govee account (0 = not
+   known). The account also counts segments that do not exist (H6056: 15 instead of 12), so a known
+   model goes first. */
+inline void goveeUseModel(GoveeConfig* p, int iCloudSegments) {
+  const GoveeModel* pModel = goveeModel(p->sku);
+  const int n = (pModel != NULL ? pModel->segments : iCloudSegments);
+  goveeSuggestLayout(n, &p->layout);
+  if (n > 1 && n <= GOVEE_MAX_SEGMENTS)   /* ready when the user chooses two bars */
+    p->bars.segments = (uint8_t)(n / 2 < GOVEE_MAX_BAR_SEGMENTS ? n / 2 : GOVEE_MAX_BAR_SEGMENTS);
+  if (pModel != NULL && pModel->bars) p->mode = GOVEE_MODE_BARS;
+}
+
+/* The user has not changed the layout yet */
+inline bool goveeUntouched(const GoveeConfig& c) {
+  GoveeConfig d;
+  goveeDefaults(&d);
+  return c.mode == d.mode && memcmp(&c.layout, &d.layout, sizeof(d.layout)) == 0 && memcmp(&c.bars, &d.bars, sizeof(d.bars)) == 0;
 }
 
 inline bool goveeConfigValid(const GoveeConfig& c) {
   const int n = lampSegments(c.layout);
-  return c.enabled <= 1 && c.mode <= GOVEE_MODE_SINGLE && c.brightness >= 1 && c.brightness <= 100 &&
-    c.layout.direction >= 1 && c.layout.direction <= LAMP_DIRECTIONS && n >= 1 && n <= GOVEE_MAX_SEGMENTS;
+  return c.enabled <= 1 && c.mode <= GOVEE_MODE_BARS && c.brightness >= 1 && c.brightness <= 100 &&
+    c.layout.direction >= 1 && c.layout.direction <= LAMP_DIRECTIONS && n >= 1 && n <= GOVEE_MAX_SEGMENTS &&
+    c.bars.segments >= 1 && c.bars.segments <= GOVEE_MAX_BAR_SEGMENTS && c.bars.swapped <= 1 && c.bars.leftflip <= 1 && c.bars.rightflip <= 1;
 }
 
-/* "1;enabled;mode;brightness;top;right;bottom;left;direction;ip;id;sku;name" */
+/* "1;enabled;mode;brightness;top;right;bottom;left;direction;ip;id;sku;name", or with two bars
+   "2;enabled;..;direction;segments;swapped;leftflip;rightflip;ip;id;sku;name".
+   Firmware up to 0.5.246 reads only "1", so lights that do not need the bars keep it. */
 inline int goveeConfigWrite(const GoveeConfig& c, char* szOut, size_t stMax) {
-  return goveeLen(snprintf(szOut, stMax, "1;%d;%d;%d;%d;%d;%d;%d;%d;%s;%s;%s;%s", c.enabled, c.mode, c.brightness,
+  const GoveeModel* pModel = goveeModel(c.sku);
+  char szBars[20] = "";
+  if (c.mode == GOVEE_MODE_BARS || c.bars.swapped || c.bars.leftflip || c.bars.rightflip || (pModel != NULL && pModel->bars))
+    snprintf(szBars, sizeof(szBars), "%d;%d;%d;%d;", c.bars.segments, c.bars.swapped, c.bars.leftflip, c.bars.rightflip);
+  return goveeLen(snprintf(szOut, stMax, "%d;%d;%d;%d;%d;%d;%d;%d;%d;%s%s;%s;%s;%s", (szBars[0] ? 2 : 1), c.enabled, c.mode, c.brightness,
     c.layout.side[LAMP_TOP], c.layout.side[LAMP_RIGHT], c.layout.side[LAMP_BOTTOM], c.layout.side[LAMP_LEFT],
-    c.layout.direction, c.ip, c.id, c.sku, c.name), stMax);
+    c.layout.direction, szBars, c.ip, c.id, c.sku, c.name), stMax);
 }
 
 inline bool goveeConfigRead(const char* psz, GoveeConfig* pOut) {
   GoveeConfig c;
   goveeDefaults(&c);
-  int a[9];
-  for (int i = 0; i < 9; i++) {
+  int a[13];
+  for (int i = 0; i < (i > 0 && a[0] == 2 ? 13 : 9); i++) {
     char* pszEnd;
     if (*psz < '0' || *psz > '9') return false;
     const long l = strtol(psz, &pszEnd, 10);
@@ -293,7 +348,7 @@ inline bool goveeConfigRead(const char* psz, GoveeConfig* pOut) {
     a[i] = (int)l;
     psz = pszEnd + 1;
   }
-  if (a[0] != 1) return false;
+  if (a[0] != 1 && a[0] != 2) return false;
   char szIp[GOVEE_IP_MAX + 1];
   struct { char* p; size_t st; } aText[4] = { { szIp, sizeof(szIp) }, { c.id, sizeof(c.id) }, { c.sku, sizeof(c.sku) }, { c.name, sizeof(c.name) } };
   for (int i = 0; i < 4; i++) {
@@ -310,6 +365,17 @@ inline bool goveeConfigRead(const char* psz, GoveeConfig* pOut) {
   c.layout.side[LAMP_BOTTOM] = (uint8_t)a[6];
   c.layout.side[LAMP_LEFT] = (uint8_t)a[7];
   c.layout.direction = (uint8_t)a[8];
+  if (a[0] == 2) {
+    c.bars.segments = (uint8_t)a[9];
+    c.bars.swapped = (uint8_t)a[10];
+    c.bars.leftflip = (uint8_t)a[11];
+    c.bars.rightflip = (uint8_t)a[12];
+  } else {
+    /* Saved before there were two bars: those could only run as a strip around the TV. A layout the
+       user has set stays. */
+    const GoveeModel* pModel = goveeModel(c.sku);
+    if (pModel != NULL && pModel->bars && goveeUntouched(c)) goveeUseModel(&c, 0);
+  }
   if (!goveeParseIp(szIp, c.ip) || !goveeConfigValid(c)) return false;
   *pOut = c;
   return true;

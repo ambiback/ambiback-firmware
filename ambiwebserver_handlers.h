@@ -49,6 +49,7 @@ void handleGoveeSearch(AsyncWebServerRequest *request);
 void handleAddGoveeLight(AsyncWebServerRequest *request);
 void handleSetGoveeLight(AsyncWebServerRequest *request);
 void handleDeleteGoveeLight(AsyncWebServerRequest *request);
+void handleTestGoveeLight(AsyncWebServerRequest *request);
 void handleSetGoveeKey(AsyncWebServerRequest *request);
 void handleGoveeCloud(AsyncWebServerRequest *request);
 #endif
