@@ -756,6 +756,10 @@ public:
   static bool GetWifiNo11b(void) { return m_bWifiNo11b; }
   static void SetWifiNo11b(byte bNew, bool bEpprom);
   static void SetWifiNo11b(byte bNew) { global::SetWifiNo11b(bNew, true); }
+  static void WifiReconnect();
+  static int GetWifiTxPower(void) { return m_iWifiTxPower; }
+  static void SetWifiTxPower(int iNew, bool bEpprom);
+  static void ApplyWifiTxPower();
   static bool GetWifiNo11n(void) { return m_bWifiNo11n; }
   static void SetWifiNo11n(byte bNew, bool bEpprom);
   static void SetWifiNo11n(byte bNew) { global::SetWifiNo11n(bNew, true); }
@@ -1043,6 +1047,7 @@ private:
   static bool m_bRestoreLastLedMode;
   static bool m_bWifiNo11b;
   static bool m_bWifiNo11n;
+  static int m_iWifiTxPower;
   static bool m_bWifiRadioApplied;
   static int m_iWifiRadioErr11b;
   static int m_iWifiRadioErrProto;

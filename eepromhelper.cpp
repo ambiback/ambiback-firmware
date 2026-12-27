@@ -102,6 +102,7 @@ void EEPROMHelper::LoadSettings() {
 
   /* WiFi radio options, relay pacing and smooth fade */
   global::SetWifiNo11b((byte) g_Preferences.getChar("WifiNo11b", (char)0), false);
+  global::SetWifiTxPower((int) g_Preferences.getChar("WifiTxPower", (char)0), false);
   global::SetWifiNo11n((byte) g_Preferences.getChar("WifiNo11n", (char)0), false);
   global::SetRelayPace((byte) g_Preferences.getChar("RlyPace", (char)1), false);
   global::SetRelayPaceBadMs(g_Preferences.getInt("RlyPaceBad", DEFAULT_RELAY_PACE_BAD_MS), false);

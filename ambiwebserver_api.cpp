@@ -499,7 +499,7 @@ static bool isProtectedParam(const String& strParam) {
   static const char* const aProtected[] = {
     "setdeviceappass", "setdeviceapssid", "setwifiapenable", "setprovisioningenable", "setprovisioningtimeout",
     "setrelaytarget", "setrelaytodirect", "setrelaywifidirect", "setrelaymode",
-    "setrelaypace", "setrelaypacebadms", "setrelaypacegoodms", "setrelaymaxfps", "setrelaywifireconnect", "setwifino11b", "setwifino11n",
+    "setrelaypace", "setrelaypacebadms", "setrelaypacegoodms", "setrelaymaxfps", "setrelaywifireconnect", "setwifino11b", "setwifino11n", "setwifitxpower",
     "setdebugsyslogserver", "setdebugsyslogport", "setdebugsyslog", "setdebugserial", "setdebugultra", "setwififail",
     "sethuebridgeip", "sethuebridgeuser", "sethuebridgeclientkey"
   };
@@ -675,6 +675,14 @@ void handleSetParameter(AsyncWebServerRequest *request) {
           int iNewMode = strValue.toInt(); 
           global::SetWifiFailHandling((byte)iNewMode); 
           strResult = PSTR("Successfully set new value ") + strValue; 
+        } else if (strParam.equals("setwifitxpower")) {
+          int iNew = strValue.toInt();
+          if (iNew == 0 || (iNew >= 2 && iNew <= 20)) {
+            global::SetWifiTxPower(iNew, true);
+            strResult = PSTR("Successfully set new value ") + strValue;
+          } else {
+            strResult = strParam + PSTR(" invalid value");
+          }
         } else if (strParam.equals("setwifino11b") || strParam.equals("setwifino11n") || strParam.equals("setfadesmooth")) {
           int iNew = strValue.toInt();
           if (iNew == 0 || iNew == 1) {
@@ -1685,6 +1693,7 @@ void handleGetParametersAsJson(AsyncWebServerRequest *request){
   response->printf_P(PSTR("\t\"brightness\": \"%d\",\n"), global::m_pLedHelper->GetBrightness());
   response->printf_P(PSTR("\t\"minimumluminosity\": \"%d\",\n"), global::m_pLedHelper->GetMinimumLuminosity()); 
   response->printf_P(PSTR("\t\"restorelastledmode\": \"%d\",\n"), global::GetRestoreLastLedMode());
+  response->printf_P(PSTR("\t\"wifitxpower\": \"%d\",\n"), global::GetWifiTxPower());
   response->printf_P(PSTR("\t\"wifino11b\": \"%d\",\n\t\"wifino11n\": \"%d\",\n\t\"fadesmooth\": \"%d\",\n"),
     (global::GetWifiNo11b() ? 1 : 0), (global::GetWifiNo11n() ? 1 : 0), (global::m_pLedHelper->GetFadeSmooth() ? 1 : 0));
   response->printf_P(PSTR("\t\"ledmode\": \"%d\",\n"), global::m_pLedHelper->GetLedMode()); 
@@ -2136,6 +2145,9 @@ void handleGetDiagAsJson(AsyncWebServerRequest *request){
     response->printf_P(PSTR("\t\"wifiphymode\": %d,\n"), (int)phyMode);   /* 1 = 11b, 2 = 11g, 4 = HT20, 5 = HT40 */
 #endif
   /* Radio options as set at start: -1 = not set (default), 0 = ok, else the ESP-IDF error */
+  int8_t iTxPower = 0;
+  esp_wifi_get_max_tx_power(&iTxPower);
+  response->printf_P(PSTR("\t\"wifitxpowerqdbm\": %d,\n"), (int)iTxPower);   /* in use, quarter dBm */
   response->printf_P(PSTR("\t\"wifino11b\": %d,\n\t\"wifino11n\": %d,\n\t\"wifiradioerr11b\": %d,\n\t\"wifiradioerrproto\": %d,\n"),
     (global::GetWifiNo11b() ? 1 : 0), (global::GetWifiNo11n() ? 1 : 0), global::GetWifiRadioErr11b(), global::GetWifiRadioErrProto());
   relaypacestats pace;
@@ -2360,7 +2372,7 @@ void handleGetScanNetworksAsJson(AsyncWebServerRequest *request){
 void HandlePausedRequests() {
   if (s_bWifiReconnectRequest) {
     s_bWifiReconnectRequest = false;
-    WiFi.reconnect();
+    global::WifiReconnect();
   }
   struct Answer { AsyncWebServerRequestPtr pRequest; int iCode; String strJson; };
   std::list<Answer> answers;

@@ -48,6 +48,28 @@ void global::HandleWifiMode(void) {
     );
   }
 }
+static volatile bool s_bStaFailed = false;    /* an attempt failed or the connection was lost (event task) */
+static volatile bool s_bTxPowerSet = false;
+
+/* Highest transmit power in dBm, 0 = default of the driver. Applies at once; the driver forgets it
+   when the WiFi stops, so it is set again after each connect. */
+void global::ApplyWifiTxPower() {
+  static int8_t iDefault = 0;
+  static bool bChanged = false;
+  if (iDefault == 0 && esp_wifi_get_max_tx_power(&iDefault) != ESP_OK) iDefault = 0;
+  if (global::m_iWifiTxPower == 0 && !bChanged) return;
+  bChanged = true;
+  const esp_err_t err = esp_wifi_set_max_tx_power(global::m_iWifiTxPower == 0 ? (iDefault != 0 ? iDefault : 78) : (int8_t)(global::m_iWifiTxPower * 4));
+  _DBGPRINTF(PSTR("global:ApplyWifiTxPower: %d dBm (%d)\n"), global::m_iWifiTxPower, (int)err);
+}
+void global::SetWifiTxPower(int iNew, bool bEpprom) {
+  if (iNew != 0 && (iNew < 2 || iNew > 20)) return;
+  global::m_iWifiTxPower = iNew;
+  s_bTxPowerSet = false;      /* the main loop sets it within a second */
+  if (bEpprom)
+    global::m_pEepromHelper->SetSettingByte("WifiTxPower", (byte)iNew);
+}
+
 /* Sets the WiFi radio options before the first connect. The 802.11b rates can only be changed
    while the WiFi is stopped, so this runs once per start, before WiFi.begin. Nothing happens
    with the defaults. */
@@ -114,6 +136,7 @@ void global::SetRelayWifiReconnect(byte bNew, bool bEpprom) {
     global::m_pEepromHelper->SetSettingByte("RlyWifiReconn", global::m_bRelayWifiReconnect);
 }
 void global::HandleWifiConnectSetup(void) {
+  WiFi.setAutoReconnect(false);     /* HandleWifiCheck does it */
   global::ApplyWifiRadioOptions();
   /* Try WIFI Connect */
   if (WiFi.SSID().length() > 0) {
@@ -691,7 +714,11 @@ void global::GetWifiSwitchInfo(wifiswitchinfo* pInfo) {
 /* The restarts of "If Wi-Fi is lost" wait until the backup network had its turn */
 bool global::HoldWifiRestart() { return s_wifiSwitch.HoldRestart(s_wifiBackup.Used()); }
 /* Leaving a network ourselves (8) says nothing about why it did not work */
-void global::NoteWifiDisconnect(int iReason) { if (iReason != 8) s_iLastDisconnect = iReason; }
+void global::NoteWifiDisconnect(int iReason) {
+  if (iReason == WIFI_REASON_ASSOC_LEAVE) return;
+  s_iLastDisconnect = iReason;
+  s_bStaFailed = true;
+}
 
 /* Every second from the main loop, also while HandleWifiCheck is switched off */
 void global::HandleWifiSwitch() {
@@ -720,6 +747,20 @@ void global::HandleWifiSwitch() {
   }
 }
 
+/* State of the connection for HandleWifiCheck (main loop) */
+static bool s_bStaLost = false;
+static bool s_bStaStuck = false;
+static bool s_bStaWasConnected = false;
+static uint32_t s_tStaLostCount = 0;
+
+/* From the main loop only: connect to the same network again */
+void global::WifiReconnect() {
+  s_bStaFailed = false;
+  WiFi.reconnect();
+  global::SetWifiTryConnect(true);
+  global::g_timeWIFITryConnect = millis();
+}
+
 void global::HandleWifiCheck() {
 #if defined(ENABLE_WIFI_AP)
   global::HandleWifiProvisioningWindow();
@@ -735,6 +776,19 @@ void global::HandleWifiCheck() {
 
     /* WIFI Checking Code */
     if (WiFi.status() == WL_CONNECTED) {
+      s_bStaWasConnected = true;
+      s_bStaStuck = false;
+      if (s_bStaLost) {
+        s_bStaLost = false;
+        global::SetWifiTryConnect(false);
+        global::SetWifiTryReConnect(false);
+        global::g_timeWIFITryConnectCount = 0;
+        global::ToggleCtlLedOn();
+      }
+      if (!s_bTxPowerSet) {
+        s_bTxPowerSet = true;
+        global::ApplyWifiTxPower();
+      }
       if (!global::GetWifiConnected()) {
         /* Set Connected State */
         global::SetWifiConnected(true);
@@ -779,86 +833,108 @@ void global::HandleWifiCheck() {
         }
       }
     } else {
-      if (WiFi.status() == WL_IDLE_STATUS ||
-          WiFi.status() == WL_NO_SSID_AVAIL || 
-          WiFi.status() == WL_CONNECT_FAILED || 
-          WiFi.status() == WL_CONNECTION_LOST ||
-          WiFi.status() == WL_DISCONNECTED ||
-          WiFi.status() == WL_NO_SHIELD
-          ) {
-        if (!global::GetWifiTryConnect() && !global::GetWifiTryReConnect()) {
-          // Force disconnect again
-          if ( WiFi.status() != WL_DISCONNECTED) {
-            // Add extra Sleep on Startup, we are already trying to connect
-            if (millis() < DEFAULT_WIFI_STARTUP_CHECK_WAIT) {
-              return;
-            }
-            _DBGPRINTF(PSTR("global:HandleWifiCheck: FORCE DISCONNECT!\n"));
-            global::WIFIDisconnect(NULL);
-          }
+      /* Any other state, also WL_STOPPED of newer cores. This is the only place that connects again:
+         the event task only notes (NoteWifiDisconnect), the automatic of the library is off. */
+      if (!s_bStaLost) {
+        s_bStaLost = true;
+        s_bTxPowerSet = false;
+        s_tStaLostCount = millis();
+        if (s_bStaWasConnected && global::GetWifiFailHandling() == WIFI_FAIL_REBOOT && !global::HoldWifiRestart()) {
+          global::errprintf_P(PSTR("global:HandleWifiCheck: Disconnected: REBOOT\n"));
+          global::RebootController("wifilost");
+          _delay(1000);
+        }
+      }
+      /* Without a network set up there is nothing to fail (setup by access point or WPS) */
+      if (global::GetWifiSSID() == NULL || global::GetWifiSSID()[0] == '\0')
+        s_tStaLostCount = millis();
+      if ((millis() - s_tStaLostCount) > DEFAULT_WIFI_CONNECT_TIMEOUT) {
+        s_tStaLostCount = millis();
+        global::g_timeWIFITryConnectCount++;
+        if ((global::g_timeWIFITryConnectCount > DEFAULT_WIFI_REBOOT_AFTER_FAILS &&
+             global::GetWifiFailHandling() == WIFI_FAIL_RECONNECTREBOOT && !global::HoldWifiRestart()) ||
+            global::g_timeWIFITryConnectCount > DEFAULT_WIFI_FORCE_REBOOT_AFTER_FAILS) {
+          global::errprintf_P(PSTR("global:HandleWifiCheck: Reconnect failed %d times, REBOOT\n"), (int)global::g_timeWIFITryConnectCount);
+          global::RebootController("wififails");
+          _delay(1000);
+        }
+      }
+      /* The access point refused or was not found: next try after 3 s, not only after the timeout */
+      if (s_bStaFailed && (millis() - global::g_timeWIFITryConnect) > 3000) {
+        s_bStaFailed = false;
+        global::SetWifiTryConnect(false);
+        global::SetWifiTryReConnect(false);
+      }
+      if (!global::GetWifiTryConnect() && !global::GetWifiTryReConnect()) {
+        if (s_bStaStuck || (int)WiFi.status() == 254 /* WL_STOPPED */) {
+          s_bStaStuck = false;
+          _DBGPRINTF(PSTR("global:HandleWifiCheck: FORCE DISCONNECT!\n"));
+          global::WIFIDisconnect(NULL);
+        }
 
-          // Set Mode if needed
-          global::HandleWifiMode();
-                    
-          // Check if WIFI is configured
-          if (  global::GetWifiSSID() == NULL || 
-                global::GetWifiPassword() == NULL ||
-                strlen(global::GetWifiSSID()) == 0 ){
-            /* WIFI SSID/KEY Not Configured */
-            _DBGPRINTF(PSTR("global:HandleWifiCheck: WIFI SSID or KEY not configured ...\n"));
+        // Set Mode if needed
+        global::HandleWifiMode();
                   
-            if (  global::GetForceWifiTryWPS() == true ) {
-              /* Force WPS first time */
-              _DBGPRINTF(PSTR("global:HandleWifiCheck: First Loop, forcing WPS Mode once ...\n"));
-              global::SetWifiTryWPS(true);
-              global::SetWifiTryConnect(false);
-              global::SetWifiTryReConnect(false);
-
-              /* We need to disconnect WIFI in anycase */
-              global::WIFIDisconnect(NULL);
-              // Set Mode if needed
-              global::HandleWifiMode();
-            } else {
-              _DBGPRINTF(PSTR("global:HandleWifiCheck: ForceWifiTryWPS=false...\n"));
-            }
-          } else {
-            // Toggle control LED On
-            global::ToggleCtlLedOn(); 
-
-#if defined(WIFI_SETSLEEP)
-            // Disable WIFI Sleeps!
-            WiFi.setSleep(false);
-#endif
-
-            /* Try WIFI Connect */
-            global::ApplyWifiRadioOptions();
-            _DBGPRINTF(PSTR("global:HandleWifiCheck: try WIFI connecting to %s (key %d chars)...\n"), global::GetWifiSSID(), (int) strlen(global::GetWifiPassword()));
-            WiFi.begin(global::GetWifiSSID(), global::GetWifiPassword());
-
-            global::SetWifiTryConnect(true);
-            global::g_timeWIFITryConnect = millis();
-          }
-
-          // Force WPS Done
-          global::SetForceWifiTryWPS(false);
-        } else {
-          // Toggle control LED
-          global::ToggleCtlLed(255,128,0); 
-
-          // Do fancy LED blink stuff
-          unsigned long timePassed = (millis() - global::g_timeButtonPressed); 
-          if (timePassed > 0) {
-            if ((timePassed / 500) % 2 == 0) {
-              global::TogglePwrLed(48,192,255); 
-            }
-          }
-           
-          // Check for timeout
-          if ( (millis() - global::g_timeWIFITryConnect) > DEFAULT_WIFI_CONNECT_TIMEOUT) {
-            _DBGPRINTF(PSTR("global:HandleWifiCheck: WIFI timeout connecting to %s (key %d chars), retry ...\n"), global::GetWifiSSID(), (int) strlen(global::GetWifiPassword()));
+        // Check if WIFI is configured
+        if (  global::GetWifiSSID() == NULL || 
+              global::GetWifiPassword() == NULL ||
+              strlen(global::GetWifiSSID()) == 0 ){
+          /* WIFI SSID/KEY Not Configured */
+          _DBGPRINTF(PSTR("global:HandleWifiCheck: WIFI SSID or KEY not configured ...\n"));
+                
+          if (  global::GetForceWifiTryWPS() == true ) {
+            /* Force WPS first time */
+            _DBGPRINTF(PSTR("global:HandleWifiCheck: First Loop, forcing WPS Mode once ...\n"));
+            global::SetWifiTryWPS(true);
             global::SetWifiTryConnect(false);
             global::SetWifiTryReConnect(false);
+
+            /* We need to disconnect WIFI in anycase */
+            global::WIFIDisconnect(NULL);
+            // Set Mode if needed
+            global::HandleWifiMode();
+          } else {
+            _DBGPRINTF(PSTR("global:HandleWifiCheck: ForceWifiTryWPS=false...\n"));
           }
+        } else {
+          // Toggle control LED On
+          global::ToggleCtlLedOn(); 
+
+#if defined(WIFI_SETSLEEP)
+          // Disable WIFI Sleeps!
+          WiFi.setSleep(false);
+#endif
+
+          /* Try WIFI Connect */
+          global::ApplyWifiRadioOptions();
+          _DBGPRINTF(PSTR("global:HandleWifiCheck: try WIFI connecting to %s (key %d chars)...\n"), global::GetWifiSSID(), (int) strlen(global::GetWifiPassword()));
+          s_bStaFailed = false;
+          WiFi.begin(global::GetWifiSSID(), global::GetWifiPassword());
+
+          global::SetWifiTryConnect(true);
+          global::g_timeWIFITryConnect = millis();
+        }
+
+        // Force WPS Done
+        global::SetForceWifiTryWPS(false);
+      } else {
+        // Toggle control LED
+        global::ToggleCtlLed(255,128,0); 
+
+        // Do fancy LED blink stuff
+        unsigned long timePassed = (millis() - global::g_timeButtonPressed); 
+        if (timePassed > 0) {
+          if ((timePassed / 500) % 2 == 0) {
+            global::TogglePwrLed(48,192,255); 
+          }
+        }
+         
+        // Check for timeout
+        if ( (millis() - global::g_timeWIFITryConnect) > DEFAULT_WIFI_CONNECT_TIMEOUT) {
+          _DBGPRINTF(PSTR("global:HandleWifiCheck: WIFI timeout connecting to %s (key %d chars), retry ...\n"), global::GetWifiSSID(), (int) strlen(global::GetWifiPassword()));
+          s_bStaStuck = true;     /* no answer at all: WiFi off and on before the next try */
+          global::SetWifiTryConnect(false);
+          global::SetWifiTryReConnect(false);
         }
       }
     }

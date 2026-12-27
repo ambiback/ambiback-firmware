@@ -937,19 +937,7 @@ void handleWiFiEvents(WiFiEvent_t event, system_event_info_t info) {
 # endif
       break;
     case ARDUINO_EVENT_WIFI_STA_LOST_IP:
-      if (global::GetWifiConnectCheck()) {
-        if (!global::GetWifiTryReConnect()) {
-          _DBGPRINTF(PSTR(PSTR_WIFI_EV "Lost IP, reconnect...\n")  );
-          WiFi.disconnect();
-          WiFi.reconnect();
-  #if defined(WIFI_SETSLEEP)
-          // Do not use
-          WiFi.setSleep(false);
-  #endif
-        } else {
-          _DBGPRINTF(PSTR(PSTR_WIFI_EV "Lost IP, reconnect already running\n")  );
-        }
-      }
+      _DBGPRINTF(PSTR(PSTR_WIFI_EV "Lost IP\n"));   /* the status is no longer WL_CONNECTED: see HandleWifiCheck */
       break;
     case ARDUINO_EVENT_WIFI_STA_DISCONNECTED:
       global::NoteWifiDisconnect(info.wifi_sta_disconnected.reason);
@@ -968,49 +956,8 @@ void handleWiFiEvents(WiFiEvent_t event, system_event_info_t info) {
           info.disconnected.reason, wifi_disconnect_reason_to_str(info.disconnected.reason), global::GetWifiFailHandling() );
 # endif
 
-        // --- REBOOT HANDLING
-        // DISCONNECTED, perform REBOOT
-        if ( global::GetWifiFailHandling() == WIFI_FAIL_REBOOT && !global::HoldWifiRestart()) {
-          global::errprintf_P(PSTR(PSTR_WIFI_EV "Disconnected: REBOOT\n"));
-          global::RebootController("wifilost");
-          _delay(1000);
-        }
-
-        // Check for timeout
-        if ( (millis() - global::g_timeWIFITryConnect) > DEFAULT_WIFI_CONNECT_TIMEOUT) {
-          _DBGPRINTF(PSTR(PSTR_WIFI_EV "Timeout connecting to %s, retry %d...\n"), global::GetWifiSSID(), global::g_timeWIFITryConnectCount);
-          global::SetWifiTryReConnect(false);
-          global::g_timeWIFITryConnectCount++;
-
-          // RECONNECT failed a few times, perform REBOOT
-          if (global::g_timeWIFITryConnectCount > DEFAULT_WIFI_REBOOT_AFTER_FAILS) {
-            if ( global::GetWifiFailHandling() == WIFI_FAIL_RECONNECTREBOOT && !global::HoldWifiRestart()) {
-              global::errprintf_P(PSTR(PSTR_WIFI_EV "Reconnect failed %d times, REBOOT\n"), global::g_timeWIFITryConnectCount);
-              global::RebootController("wififails");
-              _delay(1000);
-            }
-          }
-        }
-
-        // RECONNECT failed for too many times, perform REBOOT
-        if (global::g_timeWIFITryConnectCount > DEFAULT_WIFI_FORCE_REBOOT_AFTER_FAILS) {
-          global::errprintf_P(PSTR(PSTR_WIFI_EV "Reconnect failed %d times, FORCE REBOOT\n"), global::g_timeWIFITryConnectCount);
-          global::RebootController("wififails");
-          _delay(1000);
-        }
-        // ---
-        
-        // --- Do Reconnect Handling!
-        if (!global::GetWifiTryReConnect()) {
-          global::SetWifiTryReConnect(true);
-          global::g_timeWIFITryConnect = millis();
-
-          // Use this function to restore own WIFI
-          global::ConnectWifiConfigured(global::GetWifiSSID(), global::GetWifiPassword(), true); 
-        } else {
-          global::dbgprintf(PSTR(PSTR_WIFI_EV "Disconnected, reconnect already running\n"));
-        }
-        // ---
+        /* Nothing else here: HandleWifiCheck in the main loop connects again. WiFi.begin from this
+           task at the same time as from the loop crashed in the WiFi library. */
       }
       break;
     case ARDUINO_EVENT_WPS_ER_SUCCESS:
