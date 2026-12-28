@@ -21,6 +21,7 @@
 
 #if defined(ENABLE_CAM)
 # include "camprocessor.h"
+# include "camtask.h"
 #endif
 
 /* Parse one hex digit (0-9, A-F, a-f). Invalid characters yield 0. */
@@ -2170,6 +2171,12 @@ void handleGetDiagAsJson(AsyncWebServerRequest *request){
   UdpServer_GetSendStats(&udp);
   response->printf_P(PSTR("\t\"udpsendok\": %u,\n\t\"udpsendfail\": %u,\n\t\"udpsendslow\": %u,\n\t\"udpsendmaxus\": %u,\n\t\"udpsendsumus\": %llu,\n"),
     (unsigned)udp.ok, (unsigned)udp.fail, (unsigned)udp.slow, (unsigned)udp.maxUs, (unsigned long long)udp.sumUs);
+#if defined(ENABLE_CAM) && defined(ESP32)
+  uint32_t uCaptureUs, uDecodeUs, uFrameUs;
+  CamTask_GetTimes(&uCaptureUs, &uDecodeUs, &uFrameUs);
+  response->printf_P(PSTR("\t\"camcaptureus\": %u,\n\t\"camdecodeus\": %u,\n\t\"camframeus\": %u,\n"),
+    (unsigned)uCaptureUs, (unsigned)uDecodeUs, (unsigned)uFrameUs);
+#endif
   response->printf_P(PSTR("\t\"tasks\": ["));
 #if (configUSE_TRACE_FACILITY == 1) && (configGENERATE_RUN_TIME_STATS == 1)
   const UBaseType_t nMax = 32;
