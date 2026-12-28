@@ -202,6 +202,7 @@ AmbiBack.Controller/
 ├── sectorgeometry.h           # Shared sector/cam types (campoint, rectangle, CAMPOINTS, etc.)
 ├── ledhelper.h/cpp            # LED strip control, cam-to-LED mapping (SetLedBufferFromCamSectors), calls CamTask_Start in CAM mode
 ├── camtask.h                  # Camera capture task API (CamTask_Start, CamTask_Delete); implementation in camprocessor.cpp
+├── src/tjpgd/                 # Fast JPEG decoder (TJpgDec R0.03), only with CAM_FAST_JPEG
 ├── camprocessor.h/cpp         # Camera image → sector colors (when ENABLE_CAM)
 ├── ambiwebserver.h/cpp        # Web server and API
 ├── ambiwebserver_api.cpp      # setparam/setparameter handlers, JSON endpoints (validate value ranges here)
@@ -316,7 +317,9 @@ Presets 12–14 are inspired by flickering light stimulation (FLS) and brain-wav
 - **Sensor registers:** every function of `esp32cam::CameraClass` that talks to the sensor holds a `SensorLock`.
 - **Buffers** used by the LED task or TaskCam (smoothing, black detection) have a fixed size and are never freed.
 - **Picture size:** take it from the JPEG (`jpegSize` in `jpegsize.h`), never only from `getWidth()` / `fb->width`. That is the size the driver asked for; the Unit CamS3-5MP delivers 640x480 while 320x240 is set.
-- JPEG decoding uses the ROM TJpgDec (`CamProcessor::camDecodeJpeg`), it works on all Arduino core versions.
+- JPEG decoding (`CamProcessor::camDecodeJpeg`) uses the TJpgDec in the ROM, it works on all Arduino core versions. `CAM_FAST_JPEG` (only the CamS3) takes the newer version in `src/tjpgd` instead: with it and the other core a frame needs about 9 ms instead of about 31 ms, for 7 KB more memory during the decoding. Host test: `tests/tjpgd_test.cpp`.
+- `CAM_TASK_CORE`: core of TaskCam, normally the one of the LEDs. The CamS3 uses the WiFi core; there TaskCam must pause at least 1 ms per frame, else the idle watchdog restarts the device.
+- CamS3: the camera clock is limited to 20 MHz (`GetCamFreqMhz`). Its module gives about 26 frames per second then, the processing would allow more.
 
 ### Web handlers (async_tcp)
 - Handlers run in the async_tcp task (5 s watchdog). Never wait or block there.
@@ -411,7 +414,7 @@ WiFi events handled in `handleWiFiEvents()` function:
 ### Web API Endpoints
 - `GET /`: Main web interface
 - `GET /api/status`: System status JSON
-- `GET /getdiagasjson`: diagnosis: internal memory and PSRAM (free, largest block, lowest value since start), WiFi power save mode and channel, counters of the UDP messages sent (ok, failed, slower than 5 ms, longest and total time), state of the relay pacing (`relaypace.cpp`: allowed and incoming frames per second, ping time), WiFi radio options and their ESP-IDF return codes, run time and free stack of each task (run times count up: ask twice and take the difference)
+- `GET /getdiagasjson`: diagnosis: average camera times of the last second in µs (`camcaptureus` waiting for the picture, `camdecodeus` decoding with colors, `camframeus` whole frame), internal memory and PSRAM (free, largest block, lowest value since start), WiFi power save mode and channel, counters of the UDP messages sent (ok, failed, slower than 5 ms, longest and total time), state of the relay pacing (`relaypace.cpp`: allowed and incoming frames per second, ping time), WiFi radio options and their ESP-IDF return codes, run time and free stack of each task (run times count up: ask twice and take the difference)
 - `GET /getwifilog?start=1|2`, `?stop=1`, `?last=600`: record of the WiFi link, one row per second for up to an hour in PSRAM (CSV: packets acknowledged and failed, retries, beacons, noise, other networks, disconnect reason). 2 also listens to the channel. Off after a start, see `wifilog.h`
 - `GET /api/parameters` or `GET /getparamatersasjson`: All settings JSON
 - `GET /setparam?param=<name>&value=<value>`: Parameter set (e.g. `param=setambientpreset&value=12`). Handled by `handleSetParameter` in `ambiwebserver_api.cpp`.
