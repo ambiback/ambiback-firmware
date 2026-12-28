@@ -60,16 +60,6 @@ inline const GoveeCloudDevice* goveeCloudFind(const GoveeCloudList* pList, const
   return NULL;
 }
 
-/* A first layout for a new light: the segments spread like goveeDefaults does (5, 3, 5, 3) */
-inline void goveeSuggestLayout(int iSegments, LampLayout* p) {
-  if (iSegments < 1 || iSegments > GOVEE_MAX_SEGMENTS) return;
-  const int iSide = iSegments * 3 / 16;
-  const int iRest = iSegments - 2 * iSide;
-  p->side[LAMP_LEFT] = p->side[LAMP_RIGHT] = (uint8_t)iSide;
-  p->side[LAMP_BOTTOM] = (uint8_t)(iRest / 2);
-  p->side[LAMP_TOP] = (uint8_t)(iRest - iRest / 2);
-}
-
 /* {"code":200,"data":[{"sku":"H619A","device":"1F:80:..","deviceName":"..","capabilities":[
      {"type":"devices.capabilities.segment_color_setting","parameters":{"fields":[
        {"fieldName":"segment","elementRange":{"min":0,"max":14},"options":[{"value":0},..]}]}}]}]}

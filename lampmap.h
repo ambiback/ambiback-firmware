@@ -71,10 +71,20 @@ inline bool lampSideStarts(const LampFrame& f, int aStart[4], int aLen[4]) {
   return bClockwise;
 }
 
-/* One color per segment, in the order of the lamp. A segment gets the average of the LEDs
-   behind its part of the side, or the nearest LED when the lamp has more segments than the
-   strip has LEDs there. A side without LEDs gets the average of the whole strip.
-   Returns the number of segments written (at most iMax). */
+/* Color of part k of n equal parts of a side, k counts in the direction of the LED strip: the
+   average of the LEDs there, or the nearest LED when there are fewer LEDs than parts. */
+inline void lampSidePart(const LampFrame& f, int iStart, int iLen, int k, int n, uint8_t aOut[3]) {
+  int iFrom = k * iLen / n;
+  int iTo = (k + 1) * iLen / n;
+  if (iTo <= iFrom) {
+    iFrom = (2 * k + 1) * iLen / (2 * n);
+    iTo = iFrom + 1;
+  }
+  lampAverage(f, iStart + iFrom, iTo - iFrom, aOut);
+}
+
+/* One color per segment, in the order of the lamp. A side without LEDs gets the average of the
+   whole strip. Returns the number of segments written (at most iMax). */
 inline int lampMapSegments(const LampFrame& f, const LampLayout& l, uint8_t* pOut, int iMax) {
   uint8_t aAll[3] = { 0, 0, 0 };
   lampAverage(f, 0, f.count, aAll);
@@ -94,16 +104,53 @@ inline int lampMapSegments(const LampFrame& f, const LampLayout& l, uint8_t* pOu
       if (aLen[s] <= 0) continue;
       /* Position along the side in the direction of the LED strip */
       const int k = (bLampCw == bFrameCw) ? j : n - 1 - j;
-      int iFrom = k * aLen[s] / n;
-      int iTo = (k + 1) * aLen[s] / n;
-      if (iTo <= iFrom) {
-        iFrom = (2 * k + 1) * aLen[s] / (2 * n);
-        iTo = iFrom + 1;
-      }
-      lampAverage(f, aStart[s] + iFrom, iTo - iFrom, p);
+      lampSidePart(f, aStart[s], aLen[s], k, n, p);
     }
   }
   return iOut;
+}
+
+/* Two light bars that are one lamp: one half of the segments follows the left side, the other
+   half the right side, each from the top down. */
+struct LampBars {
+  uint8_t segments;      /* of one bar */
+  uint8_t swapped;       /* 1 = the first half of the segments is the right bar */
+  uint8_t leftflip;      /* 1 = the first segment of the left bar is at the bottom */
+  uint8_t rightflip;
+};
+
+/* Colors of both bars. Returns the number of segments written, 0 when iMax is too small. */
+inline int lampMapBars(const LampFrame& f, const LampBars& b, uint8_t* pOut, int iMax) {
+  const int n = b.segments;
+  if (2 * n > iMax) return 0;
+  uint8_t aAll[3] = { 0, 0, 0 };
+  lampAverage(f, 0, f.count, aAll);
+  int aStart[4], aLen[4];
+  const bool bFrameCw = lampSideStarts(f, aStart, aLen);
+  for (int i = 0; i < 2 * n; i++) {
+    const bool bLeft = (i < n) != (b.swapped != 0);
+    const int s = (bLeft ? LAMP_LEFT : LAMP_RIGHT);
+    uint8_t* p = pOut + i * 3;
+    memcpy(p, aAll, 3);
+    if (aLen[s] <= 0) continue;
+    const int iTop = ((bLeft ? b.leftflip : b.rightflip) ? n - 1 - i % n : i % n);   /* 0 = at the top */
+    /* Clockwise the strip runs down on the right side and up on the left side */
+    lampSidePart(f, aStart[s], aLen[s], (bFrameCw != bLeft ? iTop : n - 1 - iTop), n, p);
+  }
+  return 2 * n;
+}
+
+/* Test light: left bar blue, right bar orange, the top segment of both white */
+inline int lampTestBars(const LampBars& b, uint8_t* pOut, int iMax) {
+  static const uint8_t aColor[3][3] = { { 0, 40, 255 }, { 255, 70, 0 }, { 255, 255, 255 } };
+  const int n = b.segments;
+  if (2 * n > iMax) return 0;
+  for (int i = 0; i < 2 * n; i++) {
+    const bool bLeft = (i < n) != (b.swapped != 0);
+    const bool bTop = (i % n == ((bLeft ? b.leftflip : b.rightflip) ? n - 1 : 0));
+    memcpy(pOut + i * 3, aColor[(bTop && n > 1) ? 2 : (bLeft ? 0 : 1)], 3);
+  }
+  return 2 * n;
 }
 
 /* One color for the whole lamp: average of the sides that have segments in the layout. */

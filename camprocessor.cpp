@@ -9,10 +9,20 @@
 #include "FastLED.h"
 #include "eepromhelper.h"
 #include "esp_heap_caps.h"
+#if defined(CAM_FAST_JPEG)
+#include "src/tjpgd/tjpgd.h"
+typedef size_t camjpeglen;
+typedef int camjpegresult;
+#else
 #include "rom/tjpgd.h"
+#define JD_WORKSIZE 3100
+typedef UINT camjpeglen;
+typedef UINT camjpegresult;
+#endif
 
 /* JPEG decoding with the TJpgDec in the ESP32 ROM: scaled, block by block and without
-   a frame buffer. Same code for all Arduino core versions. */
+   a frame buffer. Same code for all Arduino core versions. With CAM_FAST_JPEG a newer
+   version of it from src/tjpgd: faster, but needs 7 KB more memory while it runs. */
 struct camjpegctx {
   const uint8_t* src;
   size_t len;
@@ -21,7 +31,7 @@ struct camjpegctx {
   void* arg;
 };
 
-static UINT camJpegIn(JDEC* jd, BYTE* buf, UINT len) {
+static camjpeglen camJpegIn(JDEC* jd, uint8_t* buf, camjpeglen len) {
   camjpegctx* c = (camjpegctx*)jd->device;
   if (len > c->len - c->pos) len = c->len - c->pos;
   if (buf) memcpy(buf, c->src + c->pos, len);
@@ -29,21 +39,24 @@ static UINT camJpegIn(JDEC* jd, BYTE* buf, UINT len) {
   return len;
 }
 
-static UINT camJpegOut(JDEC* jd, void* bitmap, JRECT* r) {
+static camjpegresult camJpegOut(JDEC* jd, void* bitmap, JRECT* r) {
   camjpegctx* c = (camjpegctx*)jd->device;
   return c->cb(c->arg, r->left, r->top, r->right - r->left + 1, r->bottom - r->top + 1, (const uint8_t*)bitmap) ? 1 : 0;
 }
 
 bool CamProcessor::camDecodeJpeg(const uint8_t* src, size_t src_len, int scale, blockcallback cb, void* arg) {
-  const size_t workSize = 3100;
+  const size_t workSize = JD_WORKSIZE;
   /* Own work memory per call, decoding may run in several tasks at the same time */
   void* work = heap_caps_malloc(workSize, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+#if defined(CAM_FAST_JPEG)
+  if (work == NULL) work = heap_caps_malloc(workSize, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+#endif
   if (work == NULL) return false;
   JDEC jd;
   camjpegctx ctx = { src, src_len, 0, cb, arg };
   JRESULT res = jd_prepare(&jd, camJpegIn, work, workSize, &ctx);
   if (res == JDR_OK)
-    res = jd_decomp(&jd, camJpegOut, (BYTE)scale);
+    res = jd_decomp(&jd, camJpegOut, (uint8_t)scale);
   free(work);
   /* JDR_INTR: the callback does not need the rest of the image */
   return (res == JDR_OK || res == JDR_INTR);
@@ -944,6 +957,16 @@ static unsigned long s_nTimeAfterColorCalc = 0;
 static unsigned long s_nTimeFinish = 0;
 static unsigned long s_nTimeFPSCheck = 0;
 
+/* Time of the last second for /getdiagasjson: waiting for the picture, decoding with colors, whole frame */
+static uint32_t s_uSumCaptureUs = 0, s_uSumDecodeUs = 0, s_uSumFrameUs = 0, s_uSumFrames = 0;
+static volatile uint32_t s_uAvgCaptureUs = 0, s_uAvgDecodeUs = 0, s_uAvgFrameUs = 0;
+
+void CamTask_GetTimes(uint32_t* puCaptureUs, uint32_t* puDecodeUs, uint32_t* puFrameUs) {
+  *puCaptureUs = s_uAvgCaptureUs;
+  *puDecodeUs = s_uAvgDecodeUs;
+  *puFrameUs = s_uAvgFrameUs;
+}
+
 /* Static buffers for TaskCamCode to avoid ~1.8KB stack usage (stack canary overflow) */
 static CRGB s_camleds[MAX_LEDS];
 
@@ -955,7 +978,7 @@ void CamTask_Start(void) {
                             NULL,
                             DEFAULT_TASK_PRIORITY,
                             &handleTaskCam,
-                            ARDUINO_RUNNING_CORE);
+                            CAM_TASK_CORE);
     _DBGPRINTF(PSTR(PSTR_LED "TaskCam created HANDLE %d\n"), handleTaskCam);
   } else {
     /* A notification is never lost, also not while TaskCam is still cleaning up */
@@ -1016,6 +1039,7 @@ static void TaskCamCode(void* pvParameters) {
       }
 
       s_nTimeStart = millis();
+      const uint32_t uStartUs = micros();
 
       int iCurrenFrameLength = (global::GetFirmwareRunning()
 #if defined(ENABLE_RELAY)
@@ -1036,6 +1060,7 @@ static void TaskCamCode(void* pvParameters) {
       global::m_pCamProcessor->camMutexRelease();
 
       s_nTimeCapture = (millis() - s_nTimeStart);
+      const uint32_t uCapturedUs = micros();
 
       if (frame == nullptr) {
         if (bFrameFailed) {
@@ -1153,6 +1178,8 @@ static void TaskCamCode(void* pvParameters) {
         continue;
       }
 
+      const uint32_t uDecodedUs = micros();
+
       /* Return the frame buffer now, the driver can fill it while the LEDs are processed */
       frame.reset();
 
@@ -1176,6 +1203,10 @@ static void TaskCamCode(void* pvParameters) {
       _DBGPRINTF_ULTRA(PSTR("TaskCamCode: after getProcessingLedNextStep %d ms\n"), (millis() - s_nTimeStart));
 
       s_nTimeFinish =  (millis() - s_nTimeStart);
+      s_uSumCaptureUs += uCapturedUs - uStartUs;
+      s_uSumDecodeUs += uDecodedUs - uCapturedUs;
+      s_uSumFrameUs += micros() - uStartUs;
+      s_uSumFrames++;
 
       global::CalcDynamicDelayLength( s_nTimeStart );
 
@@ -1204,6 +1235,10 @@ static void TaskCamCode(void* pvParameters) {
           millis() > s_nTimeFPSCheck) {
         global::m_pCamProcessor->SetCurrentCamFps(global::m_pCamProcessor->GetCurrentCamFramesCtr());
         global::m_pCamProcessor->SetCurrentCamFramesCtr(0);
+        s_uAvgCaptureUs = s_uSumCaptureUs / s_uSumFrames;
+        s_uAvgDecodeUs = s_uSumDecodeUs / s_uSumFrames;
+        s_uAvgFrameUs = s_uSumFrameUs / s_uSumFrames;
+        s_uSumCaptureUs = s_uSumDecodeUs = s_uSumFrameUs = s_uSumFrames = 0;
 
         bFailedFrames = bFailedFramesCtr;
         bFailedFramesCtr = 0;
@@ -1263,12 +1298,21 @@ static void TaskCamCode(void* pvParameters) {
       if (iCurrenFrameLength > s_nTimeFinish) {
         _taskDelay(iCurrenFrameLength - s_nTimeFinish);
       }
+# if CAM_TASK_CORE == SYSTEM_RUNNING_CORE
+      else {
+        /* The idle task of this core has to run, else its watchdog restarts the device */
+        _taskDelay(1);
+      }
+# endif
     }
 
     global::m_pCamProcessor->ResetBlackFrames();
     global::m_pCamProcessor->ResetBlackSeconds();
     global::m_pCamProcessor->SetCurrentCamFps(0);
     global::m_pCamProcessor->SetCurrentCamFramesCtr(0);
+
+    s_uAvgCaptureUs = s_uAvgDecodeUs = s_uAvgFrameUs = 0;
+    s_uSumCaptureUs = s_uSumDecodeUs = s_uSumFrameUs = s_uSumFrames = 0;
 
     global::m_pCamProcessor->SetSectorOutputBuffer(NULL);
 

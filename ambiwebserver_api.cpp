@@ -22,6 +22,7 @@
 
 #if defined(ENABLE_CAM)
 # include "camprocessor.h"
+# include "camtask.h"
 #endif
 
 /* Parse one hex digit (0-9, A-F, a-f). Invalid characters yield 0. */
@@ -1925,6 +1926,8 @@ static void sendGoveeLights(AsyncWebServerRequest *request) {
     const GoveeRuntime r = global::m_pGoveeHelper->GetRuntime(i);
     response->printf_P(PSTR("%s\n{\"slot\":%d,\"ip\":\"%s\",\"id\":\"%s\",\"sku\":\"%s\",\"name\":\"%s\",\"enabled\":%d,\"mode\":%d,\"brightness\":%d,"),
       (bFirst ? "" : ","), i, c.ip, c.id, c.sku, c.name, c.enabled, c.mode, c.brightness);
+    response->printf_P(PSTR("\"barsegments\":%d,\"barsswapped\":%d,\"leftflip\":%d,\"rightflip\":%d,\"test\":%d,"),
+      c.bars.segments, c.bars.swapped, c.bars.leftflip, c.bars.rightflip, global::m_pGoveeHelper->GetTestSeconds(i));
     response->printf_P(PSTR("\"top\":%d,\"right\":%d,\"bottom\":%d,\"left\":%d,\"direction\":%d,\"state\":\"%s\",\"answered\":%d,\"fps\":%d}"),
       c.layout.side[LAMP_TOP], c.layout.side[LAMP_RIGHT], c.layout.side[LAMP_BOTTOM], c.layout.side[LAMP_LEFT], c.layout.direction,
       aState[r.state <= GOVEE_STOP ? r.state : 0], (r.answered ? 1 : 0), r.fps);
@@ -1969,13 +1972,17 @@ static bool goveeParam(AsyncWebServerRequest *request, const char* pszName, int 
 /* Settings of a light from the parameters, those that are missing stay as they are */
 static bool goveeParams(AsyncWebServerRequest *request, GoveeConfig* p) {
   if (!goveeParam(request, "enabled", 0, 1, &p->enabled) ||
-      !goveeParam(request, "mode", GOVEE_MODE_SEGMENTS, GOVEE_MODE_SINGLE, &p->mode) ||
+      !goveeParam(request, "mode", GOVEE_MODE_SEGMENTS, GOVEE_MODE_BARS, &p->mode) ||
       !goveeParam(request, "brightness", 1, 100, &p->brightness) ||
       !goveeParam(request, "top", 0, GOVEE_MAX_SEGMENTS, &p->layout.side[LAMP_TOP]) ||
       !goveeParam(request, "right", 0, GOVEE_MAX_SEGMENTS, &p->layout.side[LAMP_RIGHT]) ||
       !goveeParam(request, "bottom", 0, GOVEE_MAX_SEGMENTS, &p->layout.side[LAMP_BOTTOM]) ||
       !goveeParam(request, "left", 0, GOVEE_MAX_SEGMENTS, &p->layout.side[LAMP_LEFT]) ||
-      !goveeParam(request, "direction", 1, LAMP_DIRECTIONS, &p->layout.direction)) return false;
+      !goveeParam(request, "direction", 1, LAMP_DIRECTIONS, &p->layout.direction) ||
+      !goveeParam(request, "barsegments", 1, GOVEE_MAX_BAR_SEGMENTS, &p->bars.segments) ||
+      !goveeParam(request, "barsswapped", 0, 1, &p->bars.swapped) ||
+      !goveeParam(request, "leftflip", 0, 1, &p->bars.leftflip) ||
+      !goveeParam(request, "rightflip", 0, 1, &p->bars.rightflip)) return false;
   if (request->hasParam("name")) {
     const String& str = request->getParam("name")->value();
     goveeCleanText(str.c_str(), str.length(), p->name, sizeof(p->name));
@@ -2041,11 +2048,12 @@ void handleAddGoveeLight(AsyncWebServerRequest *request) {
     memcpy(c.id, aFound[i].id, sizeof(c.id));
     memcpy(c.sku, aFound[i].sku, sizeof(c.sku));
   }
-  /* Name and segments of the Govee account, parameters of the request go first */
-  GoveeCloudDevice dev;
-  if (bNew && global::m_pGoveeHelper->FindCloudDevice(c.id, &dev)) {
-    memcpy(c.name, dev.name, sizeof(c.name));
-    goveeSuggestLayout(dev.segments, &c.layout);
+  /* Layout of a known model, name and segments of the Govee account. Parameters of the request go first. */
+  if (bNew) {
+    GoveeCloudDevice dev;
+    const bool bCloud = global::m_pGoveeHelper->FindCloudDevice(c.id, &dev);
+    if (bCloud) memcpy(c.name, dev.name, sizeof(c.name));
+    goveeUseModel(&c, (bCloud ? dev.segments : 0));
   }
   if (!goveeParams(request, &c)) {
     sendGoveeError(request, "invalid value");
@@ -2057,7 +2065,8 @@ void handleAddGoveeLight(AsyncWebServerRequest *request) {
   sendGoveeLights(request);
 }
 
-/* /setgoveelight?slot= and any of enabled, mode, brightness, top, right, bottom, left, direction, name */
+/* /setgoveelight?slot= and any of enabled, mode, brightness, top, right, bottom, left, direction,
+   barsegments, barsswapped, leftflip, rightflip, name */
 void handleSetGoveeLight(AsyncWebServerRequest *request) {
   const int iSlot = goveeSlot(request);
   if (iSlot < 0) {
@@ -2071,6 +2080,29 @@ void handleSetGoveeLight(AsyncWebServerRequest *request) {
     return;
   }
   global::m_pGoveeHelper->SetConfig(iSlot, c);
+  sendGoveeLights(request);
+}
+
+/* /testgoveelight?slot= shows for 15 s which bar is where: left blue, right orange, white at the top.
+   With seconds= another time, 0 ends it. */
+void handleTestGoveeLight(AsyncWebServerRequest *request) {
+  const int iSlot = goveeSlot(request);
+  if (iSlot < 0) {
+    sendGoveeError(request, "invalid slot");
+    return;
+  }
+  GoveeConfig c;
+  global::m_pGoveeHelper->GetConfig(iSlot, &c);
+  if (c.mode != GOVEE_MODE_BARS) {
+    sendGoveeError(request, "only for two bars");
+    return;
+  }
+  uint8_t bSeconds = GOVEE_TEST_SECONDS;
+  if (!goveeParam(request, "seconds", 0, GOVEE_TEST_SECONDS_MAX, &bSeconds)) {
+    sendGoveeError(request, "invalid value");
+    return;
+  }
+  global::m_pGoveeHelper->StartTest(iSlot, bSeconds);
   sendGoveeLights(request);
 }
 
@@ -2158,6 +2190,12 @@ void handleGetDiagAsJson(AsyncWebServerRequest *request){
   UdpServer_GetSendStats(&udp);
   response->printf_P(PSTR("\t\"udpsendok\": %u,\n\t\"udpsendfail\": %u,\n\t\"udpsendslow\": %u,\n\t\"udpsendmaxus\": %u,\n\t\"udpsendsumus\": %llu,\n"),
     (unsigned)udp.ok, (unsigned)udp.fail, (unsigned)udp.slow, (unsigned)udp.maxUs, (unsigned long long)udp.sumUs);
+#if defined(ENABLE_CAM) && defined(ESP32)
+  uint32_t uCaptureUs, uDecodeUs, uFrameUs;
+  CamTask_GetTimes(&uCaptureUs, &uDecodeUs, &uFrameUs);
+  response->printf_P(PSTR("\t\"camcaptureus\": %u,\n\t\"camdecodeus\": %u,\n\t\"camframeus\": %u,\n"),
+    (unsigned)uCaptureUs, (unsigned)uDecodeUs, (unsigned)uFrameUs);
+#endif
   response->printf_P(PSTR("\t\"tasks\": ["));
 #if (configUSE_TRACE_FACILITY == 1) && (configGENERATE_RUN_TIME_STATS == 1)
   const UBaseType_t nMax = 32;

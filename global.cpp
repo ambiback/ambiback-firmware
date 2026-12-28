@@ -1180,6 +1180,11 @@ int global::GetCamFreqMhz(void) {
       iMhz = 27;
       break;
   }
+# if CAM_SENSOR == CAM_SENSOR_MEGACCM
+  /* With 27 MHz the module sends 41 instead of 26 frames per second, but it stopped sending after a
+     restart and only cutting the power could help: never above the 20 MHz of the M5Stack examples. */
+  if (iMhz > 20) iMhz = 20;
+# endif
   return iMhz;
 }
 void global::SetCamFreq(int iNew, bool bEpprom) {

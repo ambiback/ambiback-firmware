@@ -720,6 +720,8 @@ WTFNESS NOT TESTED
 # define CAM_SENSOR           CAM_SENSOR_MEGACCM
 # define CAM_VFLIP            0
 # define CAM_HMIRROR          0
+# define CAM_TASK_CORE        SYSTEM_RUNNING_CORE  // Core 1 is busy with the LEDs, core 0 has only the WiFi
+# define CAM_FAST_JPEG        // JPEG decoder from src/tjpgd instead of the ROM: faster, 7 KB more memory
 # define ESP32_CUSTOM_CAM     M5_UNIT_CAMS3
 # include "globaldefinesttgo.h" // Include extra PIN defines!
 
@@ -986,6 +988,10 @@ UNKNOWN BOARD
 
 #if defined(ENABLE_SSD1306)
 # define SSD1306_MAXSTR 22
+#endif
+
+#if defined(ENABLE_CAM) && !defined(CAM_TASK_CORE)
+# define CAM_TASK_CORE ARDUINO_RUNNING_CORE  // Core of the task that reads and decodes the camera pictures
 #endif
 
 // *******************
