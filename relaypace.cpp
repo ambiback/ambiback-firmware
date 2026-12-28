@@ -265,7 +265,7 @@ void RelayPace_Loop() {
     if (relayWatchOn() && WiFi.status() == WL_CONNECTED) {
       s_nReconnects = s_nReconnects + 1;
       global::errprintf_P(PSTR("RelayPace: WiFi loses most packets, connect again (%u)\n"), (unsigned)s_nReconnects);
-      WiFi.reconnect();
+      global::WifiReconnect();
     }
   }
 }

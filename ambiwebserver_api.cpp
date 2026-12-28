@@ -7,6 +7,7 @@
 #include "ambiwebserver_handlers.h"
 #include "udpserver.h"
 #include "relaypace.h"
+#include "debughelper.h"
 #include <HTTPClient.h>
 #include <list>
 #include <mutex>
@@ -499,7 +500,7 @@ static bool isProtectedParam(const String& strParam) {
   static const char* const aProtected[] = {
     "setdeviceappass", "setdeviceapssid", "setwifiapenable", "setprovisioningenable", "setprovisioningtimeout",
     "setrelaytarget", "setrelaytodirect", "setrelaywifidirect", "setrelaymode",
-    "setrelaypace", "setrelaypacebadms", "setrelaypacegoodms", "setrelaymaxfps", "setrelaywifireconnect", "setwifino11b", "setwifino11n",
+    "setrelaypace", "setrelaypacebadms", "setrelaypacegoodms", "setrelaymaxfps", "setrelaywifireconnect", "setwifino11b", "setwifino11n", "setwifitxpower",
     "setdebugsyslogserver", "setdebugsyslogport", "setdebugsyslog", "setdebugserial", "setdebugultra", "setwififail",
     "sethuebridgeip", "sethuebridgeuser", "sethuebridgeclientkey"
   };
@@ -675,6 +676,14 @@ void handleSetParameter(AsyncWebServerRequest *request) {
           int iNewMode = strValue.toInt(); 
           global::SetWifiFailHandling((byte)iNewMode); 
           strResult = PSTR("Successfully set new value ") + strValue; 
+        } else if (strParam.equals("setwifitxpower")) {
+          int iNew = strValue.toInt();
+          if (iNew == 0 || (iNew >= 2 && iNew <= 20)) {
+            global::SetWifiTxPower(iNew, true);
+            strResult = PSTR("Successfully set new value ") + strValue;
+          } else {
+            strResult = strParam + PSTR(" invalid value");
+          }
         } else if (strParam.equals("setwifino11b") || strParam.equals("setwifino11n") || strParam.equals("setfadesmooth")) {
           int iNew = strValue.toInt();
           if (iNew == 0 || iNew == 1) {
@@ -1647,6 +1656,7 @@ void handleGetParametersAsJson(AsyncWebServerRequest *request){
   response->printf_P(PSTR("\t\"deviceappass\": \"%s\",\n"), (isAdminRequest(request) ? global::GetDeviceAPpass() : ""));
 #endif
   response->printf_P(PSTR("\t\"buttonmode\": \"%d\",\n"), global::GetButtonFunction());
+  response->printf_P(PSTR("\t\"wifiswitch\": \"1\",\n"));   /* /getwifi and /setwifi exist */
   response->printf_P(PSTR("\t\"wififailhandling\": \"%d\",\n"), global::GetWifiFailHandling());
   response->printf_P(PSTR("\t\"debugsyslogserver\": \"%s\",\n"), global::GetDebugSyslogServer());
   response->printf_P(PSTR("\t\"debugsyslogport\": \"%d\",\n"), global::GetDebugSyslogPort());
@@ -1684,6 +1694,7 @@ void handleGetParametersAsJson(AsyncWebServerRequest *request){
   response->printf_P(PSTR("\t\"brightness\": \"%d\",\n"), global::m_pLedHelper->GetBrightness());
   response->printf_P(PSTR("\t\"minimumluminosity\": \"%d\",\n"), global::m_pLedHelper->GetMinimumLuminosity()); 
   response->printf_P(PSTR("\t\"restorelastledmode\": \"%d\",\n"), global::GetRestoreLastLedMode());
+  response->printf_P(PSTR("\t\"wifitxpower\": \"%d\",\n"), global::GetWifiTxPower());
   response->printf_P(PSTR("\t\"wifino11b\": \"%d\",\n\t\"wifino11n\": \"%d\",\n\t\"fadesmooth\": \"%d\",\n"),
     (global::GetWifiNo11b() ? 1 : 0), (global::GetWifiNo11n() ? 1 : 0), (global::m_pLedHelper->GetFadeSmooth() ? 1 : 0));
   response->printf_P(PSTR("\t\"ledmode\": \"%d\",\n"), global::m_pLedHelper->GetLedMode()); 
@@ -1850,6 +1861,11 @@ void handleGetStatusAsJson(AsyncWebServerRequest *request){
   // Seconds since boot (64-bit timer, no wrap after 49 days) and why the device started.
   response->printf_P(PSTR("\t\"uptime\": \"%llu\",\n"), (unsigned long long)(esp_timer_get_time() / 1000000ULL));
   response->printf_P(PSTR("\t\"resetreason\": \"%s\",\n"), resetReasonStr());
+  /* The firmware restarted itself: which place in the code, and how long it had run */
+  const char* pszWhy = NULL;
+  uint32_t nRanS = 0;
+  if (DebugHelper::GetRestartCause(&pszWhy, &nRanS))
+    response->printf_P(PSTR("\t\"restartcause\": \"%s\",\n\t\"restartafter\": \"%lu\",\n"), pszWhy, (unsigned long)nRanS);
 #if defined(ESP32_RUNTIMESTATS)
   response->printf_P(PSTR("\t\"cpufreq\": \"%d\",\n"), getCpuFrequencyMhz());
   response->printf_P(PSTR("\t\"cpuxtalfreq\": \"%d\",\n"), getXtalFrequencyMhz());
@@ -2161,6 +2177,9 @@ void handleGetDiagAsJson(AsyncWebServerRequest *request){
     response->printf_P(PSTR("\t\"wifiphymode\": %d,\n"), (int)phyMode);   /* 1 = 11b, 2 = 11g, 4 = HT20, 5 = HT40 */
 #endif
   /* Radio options as set at start: -1 = not set (default), 0 = ok, else the ESP-IDF error */
+  int8_t iTxPower = 0;
+  esp_wifi_get_max_tx_power(&iTxPower);
+  response->printf_P(PSTR("\t\"wifitxpowerqdbm\": %d,\n"), (int)iTxPower);   /* in use, quarter dBm */
   response->printf_P(PSTR("\t\"wifino11b\": %d,\n\t\"wifino11n\": %d,\n\t\"wifiradioerr11b\": %d,\n\t\"wifiradioerrproto\": %d,\n"),
     (global::GetWifiNo11b() ? 1 : 0), (global::GetWifiNo11n() ? 1 : 0), global::GetWifiRadioErr11b(), global::GetWifiRadioErrProto());
   relaypacestats pace;
@@ -2258,6 +2277,8 @@ void handleDiscover(AsyncWebServerRequest *request) {
 
 // ---
 
+static String jsonSsid(const char* psz);
+
 /* Scan results of the asynchronous WiFi scan as JSON, same format as before */
 static void buildScanNetworksJson(String& strJson, int n) {
   strJson.reserve(32 + (n > 0 ? n * 96 : 0));
@@ -2267,13 +2288,13 @@ static void buildScanNetworksJson(String& strJson, int n) {
   } else {
     _DBGPRINTF(PSTR("WebServer::handleGetScanNetworksAsJson: %d networks found\n"), n);
     strJson += F("\t\"networks\":{\n");
-    char szLine[WLAN_SSID_MAX + 96];
+    char szLine[2 * WLAN_SSID_MAX + 96];
     for (int iIndex = 0; iIndex < n; iIndex++) {
       String strSsid = WiFi.SSID(iIndex);
       _DBGPRINTF_ULTRA(PSTR("WebServer::handleGetScanNetworksAsJson: %d SSID %s RSSI %d Encryption: %s \n"),
         iIndex, strSsid.c_str(), WiFi.RSSI(iIndex), global::GetWifiAuthTxt(WiFi.encryptionType(iIndex)));
-      snprintf_P(szLine, sizeof(szLine), PSTR("\t\t\"%d\":{\n\t\t\t\"SSID\":\"%s\",\n\t\t\t\"RSSI\":\"%d\",\n\t\t\t\"ENC\":\"%d\"\n\t\t}%s"),
-        iIndex, strSsid.c_str(), WiFi.RSSI(iIndex), WiFi.encryptionType(iIndex),
+      snprintf_P(szLine, sizeof(szLine), PSTR("\t\t\"%d\":{\n\t\t\t\"SSID\":%s,\n\t\t\t\"RSSI\":\"%d\",\n\t\t\t\"ENC\":\"%d\"\n\t\t}%s"),
+        iIndex, jsonSsid(strSsid.c_str()).c_str(), WiFi.RSSI(iIndex), WiFi.encryptionType(iIndex),
         (iIndex < n-1 ? ",\n" : "")); /* only add , if other element follows */
       strJson += szLine;
     }
@@ -2293,6 +2314,49 @@ static void startWifiScanAsync() {
 }
 
 #define WIFI_SCAN_HTTP_TIMEOUT 15000
+
+/* A network name as JSON string: any byte is allowed in a name */
+static String jsonSsid(const char* psz) {
+  String str = "\"";
+  for (; *psz != 0; psz++) {
+    if (*psz == '"' || *psz == '\\') str += '\\';
+    if ((unsigned char)*psz >= 0x20) str += *psz;
+  }
+  return str + '"';
+}
+
+static void sendWifi(AsyncWebServerRequest *request, const char* pszError) {
+  global::wifiswitchinfo info;
+  global::GetWifiSwitchInfo(&info);
+  AsyncResponseStream *response = request->beginResponseStream(APP_JSON);
+  ADD_CORS_HEADER(response);
+  response->printf_P(PSTR("{\"success\":%d,\"error\":\"%s\",\"ssid\":%s,\"main\":%s,\"backup\":%s,\"onbackup\":%d,\"state\":\"%s\",\"new\":%s,\"reason\":\"%s\",\"uptime\":%lu}\n"),
+    (pszError == NULL ? 1 : 0), (pszError == NULL ? "" : pszError), jsonSsid(global::GetWifiSSID()).c_str(), jsonSsid(info.szMain).c_str(),
+    jsonSsid(info.szBackup).c_str(), info.bOnBackup, info.pszState, jsonSsid(info.szNew).c_str(), info.pszReason, millis() / 1000);
+  request->send(response);
+}
+
+/* Networks of the device and the result of the last change since the start. Never a password. */
+void handleGetWifi(AsyncWebServerRequest *request) { sendWifi(request, NULL); }
+
+/* POST ssid, password (empty: open network; missing: the saved one of the main or backup network).
+   The device restarts, tries the network for a minute and goes back if it fails (wifiswitch.h). */
+void handleSetWifi(AsyncWebServerRequest *request) {
+  if (!requireAdmin(request)) return;
+  String strSsid = (request->hasParam("ssid", true) ? request->getParam("ssid", true)->value() : String(""));
+  const bool bKey = request->hasParam("password", true);
+  String strKey = (bKey ? request->getParam("password", true)->value() : String(""));
+  const char* pszError = "update running";
+  if (!global::GetFirmwareRunning())
+    pszError = global::RequestWifiSwitch(strSsid.c_str(), (bKey ? strKey.c_str() : NULL));
+  sendWifi(request, pszError);
+  if (pszError == NULL) global::ScheduleReboot(1500);
+}
+
+void handleDeleteWifiBackup(AsyncWebServerRequest *request) {
+  if (!requireAdmin(request)) return;
+  sendWifi(request, (global::ForgetWifiBackup() ? NULL : "in use"));
+}
 
 /* Firmware versions of the update server (<HTTP_BASE_URL>/index.json). The server answers
    over https (GitHub Pages); the TLS handshake can take seconds, so the main loop fetches
@@ -2346,7 +2410,7 @@ void handleGetScanNetworksAsJson(AsyncWebServerRequest *request){
 void HandlePausedRequests() {
   if (s_bWifiReconnectRequest) {
     s_bWifiReconnectRequest = false;
-    WiFi.reconnect();
+    global::WifiReconnect();
   }
   struct Answer { AsyncWebServerRequestPtr pRequest; int iCode; String strJson; };
   std::list<Answer> answers;

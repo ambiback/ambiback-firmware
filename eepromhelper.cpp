@@ -9,7 +9,7 @@ Preferences g_Preferences;
 
 // Settings whose value must never appear in a debug log (users send these logs for support)
 static bool isSecretSettingId(const char* pszSettingID) {
-  static const char* const secretIds[] = { "WifiKEY", "APKEY", "AmbiBackSeKEY", "ClaimKey", "HueBridgeKey", "HueBridgeUser", "GvApiKey" };
+  static const char* const secretIds[] = { "WifiKEY", "APKEY", "AmbiBackSeKEY", "ClaimKey", "HueBridgeKey", "HueBridgeUser", "GvApiKey", "WifiNewKEY", "WifiBakKEY" };
   if (pszSettingID == NULL) return false;
   for (size_t i = 0; i < sizeof(secretIds) / sizeof(secretIds[0]); i++) {
     if (strcmp(pszSettingID, secretIds[i]) == 0) return true;
@@ -45,6 +45,9 @@ void EEPROMHelper::LoadSettings() {
   strTmp = g_Preferences.getString("WifiKEY", "");
   _DBGPRINTF_VERBOSE(PSTR("EEPROMHelper: LoadSettings Set WLAN KEY (%d chars)\n"), (int) strTmp.length());
   global::SetWifiPassword((char*) strTmp.c_str(), false);
+
+  /* Backup network, and a new one that is to be tried */
+  global::LoadWifiSwitch();
 
   /* Read AmbiBackUseAP */
   bValue = (byte) g_Preferences.getChar("AmbiBackUseAP", (char)1);
@@ -99,6 +102,7 @@ void EEPROMHelper::LoadSettings() {
 
   /* WiFi radio options, relay pacing and smooth fade */
   global::SetWifiNo11b((byte) g_Preferences.getChar("WifiNo11b", (char)0), false);
+  global::SetWifiTxPower((int) g_Preferences.getChar("WifiTxPower", (char)0), false);
   global::SetWifiNo11n((byte) g_Preferences.getChar("WifiNo11n", (char)0), false);
   global::SetRelayPace((byte) g_Preferences.getChar("RlyPace", (char)1), false);
   global::SetRelayPaceBadMs(g_Preferences.getInt("RlyPaceBad", DEFAULT_RELAY_PACE_BAD_MS), false);
@@ -844,6 +848,27 @@ void EEPROMHelper::SetSettingString(const char* pszSettingID, char* psz, size_t 
     global::errprintf_P(PSTR("EEPROMHelper:SetSettingString FAILED for SettingID=%s Value=%s (%d/%d)\n"), 
       pszSettingID, (isSecretSettingId(pszSettingID) ? "<secret>" : psz), stLength, stMaxLength);
   }
+}
+
+/* A stored WiFi network, false when there is none */
+bool EEPROMHelper::LoadWifiNetwork(const char* pszSsidID, const char* pszKeyID, wifinetwork& net) {
+  if (!g_Preferences.isKey(pszSsidID)) return false;
+  String strSsid = g_Preferences.getString(pszSsidID, "");
+  String strKey = (g_Preferences.isKey(pszKeyID) ? g_Preferences.getString(pszKeyID, "") : String(""));
+  return strSsid.length() > 0 && net.Set(strSsid.c_str(), strKey.c_str());
+}
+
+/* Written at once, not after the save timeout. An unused network removes the entries. */
+bool EEPROMHelper::SaveWifiNetwork(const char* pszSsidID, const char* pszKeyID, const wifinetwork& net) {
+  if (g_Preferences.isKey(pszSsidID)) g_Preferences.remove(pszSsidID);
+  if (!net.Used()) {
+    if (g_Preferences.isKey(pszKeyID)) g_Preferences.remove(pszKeyID);
+    return true;
+  }
+  /* The key first: with the name the entry is complete */
+  g_Preferences.putString(pszKeyID, net.key);
+  return g_Preferences.putString(pszSsidID, net.ssid) == strlen(net.ssid) &&
+         g_Preferences.getString(pszKeyID, "") == net.key;
 }
 
 void EEPROMHelper::SetSettingInt(int startaddress, int value) {

@@ -24,6 +24,8 @@
  */
 
 #include "ambiHTTPUpdate.h"
+
+void debugNoteRestart(const char* pszWhy);   /* debughelper.cpp; its header does not go together with the log macros here */
 #include <StreamString.h>
 
 #include <esp_partition.h>
@@ -348,6 +350,7 @@ ambiHTTPUpdateResult ambiHTTPUpdate::handleUpdate(HTTPClient& http, const String
                     }
 
                     if(_rebootOnUpdate && !spiffs) {
+                        debugNoteRestart("update");
                         ESP.restart();
                     }
 

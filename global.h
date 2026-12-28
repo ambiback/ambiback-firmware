@@ -638,6 +638,21 @@ public:
   static void HandleStartServers(void);
   static void WIFIScanChannels(void);
   static bool WIFIConnect(char* pszNewSSID, char* pszNewKEY);
+
+  /* Change of the WiFi network with a way back, see wifiswitch.h */
+  struct wifiswitchinfo {
+    char szMain[33], szBackup[33], szNew[33];   /* szNew: last network that was tried since the start */
+    const char* pszState;                       /* "", "trying", "ok", "failed" */
+    const char* pszReason;                      /* failed: "notfound", "password", "timeout" */
+    bool bOnBackup;
+  };
+  static void LoadWifiSwitch();
+  static void HandleWifiSwitch();
+  static const char* RequestWifiSwitch(const char* pszSsid, const char* pszKey);   /* NULL key: use the saved one. Returns the error or NULL */
+  static bool ForgetWifiBackup();
+  static void GetWifiSwitchInfo(wifiswitchinfo* pInfo);
+  static bool HoldWifiRestart();
+  static void NoteWifiDisconnect(int iReason);
   static void WIFIDisconnect(char* pszCurrentSSID);
   static bool ConnectWifiConfigured(char* szSSID, char* szKEY, bool bAsync);
 
@@ -698,7 +713,7 @@ public:
   static void TogglePwrLedOff(bool bDirect); 
   static void TogglePwrLedMsg(); 
   static void ToggleCtlLedOff();   
-  static void RebootController();
+  static void RebootController(const char* pszWhy = "unknown");
   static void SetRemoteLEDMode(char *pszRemote, byte bLedMode);
   
   /* Get/Set Functions **/
@@ -741,6 +756,10 @@ public:
   static bool GetWifiNo11b(void) { return m_bWifiNo11b; }
   static void SetWifiNo11b(byte bNew, bool bEpprom);
   static void SetWifiNo11b(byte bNew) { global::SetWifiNo11b(bNew, true); }
+  static void WifiReconnect();
+  static int GetWifiTxPower(void) { return m_iWifiTxPower; }
+  static void SetWifiTxPower(int iNew, bool bEpprom);
+  static void ApplyWifiTxPower();
   static bool GetWifiNo11n(void) { return m_bWifiNo11n; }
   static void SetWifiNo11n(byte bNew, bool bEpprom);
   static void SetWifiNo11n(byte bNew) { global::SetWifiNo11n(bNew, true); }
@@ -1028,6 +1047,7 @@ private:
   static bool m_bRestoreLastLedMode;
   static bool m_bWifiNo11b;
   static bool m_bWifiNo11n;
+  static int m_iWifiTxPower;
   static bool m_bWifiRadioApplied;
   static int m_iWifiRadioErr11b;
   static int m_iWifiRadioErrProto;

@@ -109,13 +109,13 @@ void SerialHelper::checkSerial() {
           this->commandInfo();
         } else if ( strcmp(szCmd, "REBOOT") == 0) {
           // Perform Software Reset of device
-          global::RebootController();
+          global::RebootController("serial");
           _delay(1000);
         } else if ( strcmp(szCmd, "FACTORYDEFAULT") == 0) {
           /* WE DO A Factory reset! */ 
           global::m_pEepromHelper->FactoryReset(); 
           // Perform Software Reset of device
-          global::RebootController();
+          global::RebootController("serial");
           _delay(1000);
         } else if ( strcmp(szCmd, "STARTLEDDATA") == 0) {
           // Flush existing buffer
@@ -476,7 +476,7 @@ void SerialHelper::commandResetWifi() {
   global::SetWifiPassword(NULL); 
   
   // Perform Software Reset of device
-  global::RebootController();
+  global::RebootController("serial");
   _delay(1000);
 }
 
@@ -495,7 +495,7 @@ void SerialHelper::commandSetWifi(char* pszSSID, char* pszKEY) {
       _yield(); 
       
       // Perform Software Reset of device
-      global::RebootController();
+      global::RebootController("serial");
       _delay(1000);
     } else {
       global::errprintf_P(PSTR("SerialHelper:commandSetWifi: SERIAL_MODE_SETWIFI failed to connect to WifiSSID '%s' with Key (%d chars) \n"), pszSSID, (int) (pszKEY != NULL ? strlen(pszKEY) : 0));

@@ -400,6 +400,9 @@ void AmbiWebServer::InitServer() {
 # endif
   pWebServer->on(PSTR("/discover"), HTTP_GET, &handleDiscover);                                     // UDP discovery for other AmbiBack devices
   pWebServer->on(PSTR("/getscannetworksasjson"), HTTP_GET, &handleGetScanNetworksAsJson);           // Return all the WIFI Networks as JSON String
+  pWebServer->on(PSTR("/getwifi"), HTTP_GET, &handleGetWifi);                                         // Main and backup network, result of the last change
+  pWebServer->on(PSTR("/setwifi"), HTTP_POST, &handleSetWifi);                                        // Try another network, back to the old one if it fails
+  pWebServer->on(PSTR("/deletewifibackup"), HTTP_POST, &handleDeleteWifiBackup);
   pWebServer->on(PSTR("/getlaststatusmessageasjson"), HTTP_GET, &handleGetLastStatusMessageAsJson); // Get last status message as JSON String
   pWebServer->on(PSTR("/ambiback.webmanifest.json"), HTTP_GET, &handleAmbiBackWebManifest );        // Return WebManifest as JSON String 
 # if defined(ENABLE_WIFI_AP)

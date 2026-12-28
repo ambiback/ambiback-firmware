@@ -141,6 +141,7 @@ bool global::m_bForceWifiTryWPS = FORCE_WIFIWPS_FIRSTTIME;
 bool global::m_bRestoreLastLedMode = false;
 bool global::m_bWifiNo11b = false;
 bool global::m_bWifiNo11n = false;
+int global::m_iWifiTxPower = 0;
 bool global::m_bWifiRadioApplied = false;
 int global::m_iWifiRadioErr11b = -1;
 int global::m_iWifiRadioErrProto = -1;
@@ -2191,8 +2192,8 @@ void global::errprintf_P(const char* pMsg, ...) {
   DebugHelper::errprintf_P(pMsg, va);
   va_end(va);
 }
-void global::RebootController() {
-  DebugHelper::RebootController();
+void global::RebootController(const char* pszWhy) {
+  DebugHelper::RebootController(pszWhy);
 }
 void global::SetRemoteLEDMode(char* pszRemote, byte bLedMode) {
   DebugHelper::SetRemoteLEDMode(pszRemote, bLedMode);

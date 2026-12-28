@@ -8,6 +8,9 @@
 #include "esp_wifi.h"
 #include <GeneralUtils.h>
 #include "esp_crc.h"
+#include <mutex>
+#include "esp_timer.h"
+#include "debughelper.h"
 // NAT and DHCP server headers. NAT is not available in ESP32 2.0.x.
 #if defined(ENABLE_WIFI_NAT) && !(defined(ARDUINO_ESP32_RELEASE_2_0_0) || (defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR == 2))
 # include "lwip/lwip_napt.h"
@@ -45,6 +48,28 @@ void global::HandleWifiMode(void) {
     );
   }
 }
+static volatile bool s_bStaFailed = false;    /* an attempt failed or the connection was lost (event task) */
+static volatile bool s_bTxPowerSet = false;
+
+/* Highest transmit power in dBm, 0 = default of the driver. Applies at once; the driver forgets it
+   when the WiFi stops, so it is set again after each connect. */
+void global::ApplyWifiTxPower() {
+  static int8_t iDefault = 0;
+  static bool bChanged = false;
+  if (iDefault == 0 && esp_wifi_get_max_tx_power(&iDefault) != ESP_OK) iDefault = 0;
+  if (global::m_iWifiTxPower == 0 && !bChanged) return;
+  bChanged = true;
+  const esp_err_t err = esp_wifi_set_max_tx_power(global::m_iWifiTxPower == 0 ? (iDefault != 0 ? iDefault : 78) : (int8_t)(global::m_iWifiTxPower * 4));
+  _DBGPRINTF(PSTR("global:ApplyWifiTxPower: %d dBm (%d)\n"), global::m_iWifiTxPower, (int)err);
+}
+void global::SetWifiTxPower(int iNew, bool bEpprom) {
+  if (iNew != 0 && (iNew < 2 || iNew > 20)) return;
+  global::m_iWifiTxPower = iNew;
+  s_bTxPowerSet = false;      /* the main loop sets it within a second */
+  if (bEpprom)
+    global::m_pEepromHelper->SetSettingByte("WifiTxPower", (byte)iNew);
+}
+
 /* Sets the WiFi radio options before the first connect. The 802.11b rates can only be changed
    while the WiFi is stopped, so this runs once per start, before WiFi.begin. Nothing happens
    with the defaults. */
@@ -111,6 +136,7 @@ void global::SetRelayWifiReconnect(byte bNew, bool bEpprom) {
     global::m_pEepromHelper->SetSettingByte("RlyWifiReconn", global::m_bRelayWifiReconnect);
 }
 void global::HandleWifiConnectSetup(void) {
+  WiFi.setAutoReconnect(false);     /* HandleWifiCheck does it */
   global::ApplyWifiRadioOptions();
   /* Try WIFI Connect */
   if (WiFi.SSID().length() > 0) {
@@ -548,7 +574,7 @@ void global::HandleWifiWPS(void* pVoidEsp32wps_config) {
       } while (global::GetWifiTryWPS() && !wpsSuccess && (global::g_timeNow-timeWpsWaitStart) < DEFAULT_WPS_TIMOUT); // Loop until success or TIMEOUT hits 
       if (!wpsSuccess) {
         _DBGPRINTF(PSTR("global:HandleWifiWPS: WPS FAILED after Timeout %d', rebooting\n"), DEFAULT_WPS_TIMOUT );
-        global::RebootController(); 
+        global::RebootController("wps"); 
       }
     } else {
       _DBGPRINTF(PSTR("global:HandleWifiWPS: FAIL esp_wifi_wps_start with return '%d'/'%s'\n"), espRet, GeneralUtils::errorToString(espRet) );
@@ -570,7 +596,7 @@ void global::HandleWifiWPS(void* pVoidEsp32wps_config) {
       _yield(); 
 
       // Perform Software Reset of device
-      global::RebootController();
+      global::RebootController("wps");
       _delay(1000); 
     } else {
       _DBGPRINTF(PSTR("global:HandleWifiWPS: WPS Failed with timeout '%d'\n"), (millis() - global::g_timeWIFICheck));
@@ -580,6 +606,161 @@ void global::HandleWifiWPS(void* pVoidEsp32wps_config) {
     global::SetWifiTryWPS(false);
   }
 }
+/* --- Change of the WiFi network, rules in wifiswitch.h ---
+   m_wifi_ssid / m_wifi_password are the network in use, s_wifiMain is the saved one. */
+static WifiSwitch s_wifiSwitch;
+static wifinetwork s_wifiMain, s_wifiBackup, s_wifiNew;
+static std::mutex s_wifiSwitchMutex;      /* loop, async_tcp */
+static const char* s_pszSwitchState = "";
+static const char* s_pszSwitchReason = "";
+static volatile int s_iLastDisconnect = 0;
+
+static void useWifiNetwork(const wifinetwork& net) {
+  global::SetWifiSSID((char*) net.ssid, false);
+  global::SetWifiPassword((char*) net.key, false);
+}
+
+/* Kept over a software restart: which network comes next, and how the last try ended */
+#define WIFISWITCH_RTC_MAGIC 0x57535731
+struct wifiswitchrtc { uint32_t magic; uint8_t onBackup; uint8_t failed; uint16_t reason; char ssid[33]; };
+RTC_NOINIT_ATTR static wifiswitchrtc s_switchRtc;
+static esp_timer_handle_t s_hTryTimer = NULL;
+
+static void restartForWifi(bool bBackup, bool bFailed) {
+  memset(&s_switchRtc, 0, sizeof(s_switchRtc));
+  s_switchRtc.onBackup = bBackup;
+  s_switchRtc.failed = bFailed;
+  s_switchRtc.reason = (uint16_t)s_iLastDisconnect;
+  if (bFailed) strlcpy(s_switchRtc.ssid, s_wifiNew.ssid, sizeof(s_switchRtc.ssid));
+  s_switchRtc.magic = WIFISWITCH_RTC_MAGIC;
+  DebugHelper::NoteRestart("wifiswitch");
+  esp_restart();
+}
+
+/* End of the try in the timer task: does not depend on the main loop or the WiFi library */
+static void tryTimeout(void* pArg) {
+  if (s_wifiSwitch.IsTry() && WiFi.status() != WL_CONNECTED) restartForWifi(false, true);
+}
+
+/* From LoadSettings, after the main network was read */
+void global::LoadWifiSwitch() {
+  s_wifiMain.Set(global::GetWifiSSID(), global::GetWifiPassword());
+  global::m_pEepromHelper->LoadWifiNetwork("WifiBakSSID", "WifiBakKEY", s_wifiBackup);
+  const bool bRtc = s_switchRtc.magic == WIFISWITCH_RTC_MAGIC && esp_reset_reason() == ESP_RST_SW;
+  s_switchRtc.magic = 0;
+  if (bRtc && s_switchRtc.failed) {
+    s_switchRtc.ssid[sizeof(s_switchRtc.ssid) - 1] = 0;
+    s_wifiNew.Set(s_switchRtc.ssid, "");
+    s_pszSwitchState = "failed";
+    s_pszSwitchReason = wifiFailText(s_switchRtc.reason);
+  }
+  if (global::m_pEepromHelper->LoadWifiNetwork("WifiNewSSID", "WifiNewKEY", s_wifiNew)) {
+    /* Out of the flash first: whatever happens now, the next start uses the main network */
+    global::m_pEepromHelper->SaveWifiNetwork("WifiNewSSID", "WifiNewKEY", wifinetwork());
+    s_pszSwitchState = "trying";
+    s_pszSwitchReason = "";
+    esp_timer_create_args_t args = {};
+    args.callback = tryTimeout;
+    args.name = "wifitry";
+    if (esp_timer_create(&args, &s_hTryTimer) != ESP_OK || esp_timer_start_once(s_hTryTimer, WIFISWITCH_TRY_MS * 1000ULL) != ESP_OK) {
+      s_pszSwitchState = "failed";      /* no way back without the timer: do not try */
+      s_pszSwitchReason = "timeout";
+      return;
+    }
+    s_wifiSwitch.StartTry(millis());
+    useWifiNetwork(s_wifiNew);
+  } else if (bRtc && s_switchRtc.onBackup && s_wifiBackup.Used()) {
+    s_wifiSwitch.StartOnBackup(millis());
+    useWifiNetwork(s_wifiBackup);
+  }
+}
+
+const char* global::RequestWifiSwitch(const char* pszSsid, const char* pszKey) {
+  std::lock_guard<std::mutex> lock(s_wifiSwitchMutex);
+  if (s_wifiSwitch.IsTry()) return "busy";
+  if (pszKey == NULL) {
+    if (s_wifiBackup.Is(pszSsid)) pszKey = s_wifiBackup.key;
+    else if (s_wifiMain.Is(pszSsid)) pszKey = s_wifiMain.key;
+    else return "password missing";
+  }
+  const char* pszError = wifiNetworkError(pszSsid, pszKey);
+  if (pszError != NULL) return pszError;
+  wifinetwork net;
+  net.Set(pszSsid, pszKey);
+  if (!global::m_pEepromHelper->SaveWifiNetwork("WifiNewSSID", "WifiNewKEY", net)) {
+    global::m_pEepromHelper->SaveWifiNetwork("WifiNewSSID", "WifiNewKEY", wifinetwork());
+    return "not saved";
+  }
+  return NULL;
+}
+
+bool global::ForgetWifiBackup() {
+  std::lock_guard<std::mutex> lock(s_wifiSwitchMutex);
+  if (s_wifiSwitch.IsTry() || s_wifiSwitch.IsOnBackup()) return false;
+  s_wifiBackup = wifinetwork();
+  return global::m_pEepromHelper->SaveWifiNetwork("WifiBakSSID", "WifiBakKEY", s_wifiBackup);
+}
+
+void global::GetWifiSwitchInfo(wifiswitchinfo* pInfo) {
+  std::lock_guard<std::mutex> lock(s_wifiSwitchMutex);
+  strcpy(pInfo->szMain, s_wifiMain.ssid);
+  strcpy(pInfo->szBackup, s_wifiBackup.ssid);
+  strcpy(pInfo->szNew, s_wifiNew.ssid);
+  pInfo->pszState = s_pszSwitchState;
+  pInfo->pszReason = s_pszSwitchReason;
+  pInfo->bOnBackup = s_wifiSwitch.IsOnBackup();
+}
+
+/* The restarts of "If Wi-Fi is lost" wait until the backup network had its turn */
+bool global::HoldWifiRestart() { return s_wifiSwitch.HoldRestart(s_wifiBackup.Used()); }
+/* Leaving a network ourselves (8) says nothing about why it did not work */
+void global::NoteWifiDisconnect(int iReason) {
+  if (iReason == WIFI_REASON_ASSOC_LEAVE) return;
+  s_iLastDisconnect = iReason;
+  s_bStaFailed = true;
+}
+
+/* Every second from the main loop, also while HandleWifiCheck is switched off */
+void global::HandleWifiSwitch() {
+  std::lock_guard<std::mutex> lock(s_wifiSwitchMutex);
+  const bool bBefore = s_wifiSwitch.IsOnBackup();
+  switch (s_wifiSwitch.Tick(WiFi.status() == WL_CONNECTED, s_wifiBackup.Used(), millis())) {
+    case WifiSwitch::ACCEPT:
+      _DBGPRINTF(PSTR("global:HandleWifiSwitch: new network %s works, saved\n"), s_wifiNew.ssid);
+      s_pszSwitchState = "ok";
+      if (s_wifiMain.Used() && !s_wifiMain.Is(s_wifiNew.ssid)) {
+        s_wifiBackup = s_wifiMain;
+        global::m_pEepromHelper->SaveWifiNetwork("WifiBakSSID", "WifiBakKEY", s_wifiBackup);
+      }
+      s_wifiMain = s_wifiNew;
+      global::m_pEepromHelper->SaveWifiNetwork("WifiSSID", "WifiKEY", s_wifiMain);
+      return;
+    case WifiSwitch::BACK:
+      restartForWifi(false, true);
+      return;
+    case WifiSwitch::OTHER:
+      global::errprintf_P(PSTR("global:HandleWifiSwitch: WiFi lost for minutes, restart with %s\n"), (bBefore ? s_wifiMain.ssid : s_wifiBackup.ssid));
+      restartForWifi(!bBefore, false);
+      return;
+    default:
+      return;
+  }
+}
+
+/* State of the connection for HandleWifiCheck (main loop) */
+static bool s_bStaLost = false;
+static bool s_bStaStuck = false;
+static bool s_bStaWasConnected = false;
+static uint32_t s_tStaLostCount = 0;
+
+/* From the main loop only: connect to the same network again */
+void global::WifiReconnect() {
+  s_bStaFailed = false;
+  WiFi.reconnect();
+  global::SetWifiTryConnect(true);
+  global::g_timeWIFITryConnect = millis();
+}
+
 void global::HandleWifiCheck() {
 #if defined(ENABLE_WIFI_AP)
   global::HandleWifiProvisioningWindow();
@@ -595,6 +776,19 @@ void global::HandleWifiCheck() {
 
     /* WIFI Checking Code */
     if (WiFi.status() == WL_CONNECTED) {
+      s_bStaWasConnected = true;
+      s_bStaStuck = false;
+      if (s_bStaLost) {
+        s_bStaLost = false;
+        global::SetWifiTryConnect(false);
+        global::SetWifiTryReConnect(false);
+        global::g_timeWIFITryConnectCount = 0;
+        global::ToggleCtlLedOn();
+      }
+      if (!s_bTxPowerSet) {
+        s_bTxPowerSet = true;
+        global::ApplyWifiTxPower();
+      }
       if (!global::GetWifiConnected()) {
         /* Set Connected State */
         global::SetWifiConnected(true);
@@ -628,93 +822,119 @@ void global::HandleWifiCheck() {
         // Scan available Networks
         global::WIFIScanChannels();
       } else {
-        if(WiFi.SSID().length() == 0 && !global::GetWifiTryWPS() ) {
+        /* Ten checks (seconds) in a row: the name is also empty for a moment while the WiFi connects again */
+        static byte iNoSsid = 0;
+        if (WiFi.SSID().length() == 0 && !global::GetWifiTryWPS()) iNoSsid++;
+        else iNoSsid = 0;
+        if (iNoSsid >= 10) {
           _ERRPRINTF(PSTR("global:HandleWifiCheck: FATAL ERROR, WIFI Status is CONNECTED but SSID is empty! FORCE REBOOT NOW\n"));
-          global::RebootController();
+          global::RebootController("nossid");
           _delay(1000); 
         }
       }
     } else {
-      if (WiFi.status() == WL_IDLE_STATUS ||
-          WiFi.status() == WL_NO_SSID_AVAIL || 
-          WiFi.status() == WL_CONNECT_FAILED || 
-          WiFi.status() == WL_CONNECTION_LOST ||
-          WiFi.status() == WL_DISCONNECTED ||
-          WiFi.status() == WL_NO_SHIELD
-          ) {
-        if (!global::GetWifiTryConnect() && !global::GetWifiTryReConnect()) {
-          // Force disconnect again
-          if ( WiFi.status() != WL_DISCONNECTED) {
-            // Add extra Sleep on Startup, we are already trying to connect
-            if (millis() < DEFAULT_WIFI_STARTUP_CHECK_WAIT) {
-              return;
-            }
-            _DBGPRINTF(PSTR("global:HandleWifiCheck: FORCE DISCONNECT!\n"));
-            global::WIFIDisconnect(NULL);
-          }
+      /* Any other state, also WL_STOPPED of newer cores. This is the only place that connects again:
+         the event task only notes (NoteWifiDisconnect), the automatic of the library is off. */
+      if (!s_bStaLost) {
+        s_bStaLost = true;
+        s_bTxPowerSet = false;
+        s_tStaLostCount = millis();
+        if (s_bStaWasConnected && global::GetWifiFailHandling() == WIFI_FAIL_REBOOT && !global::HoldWifiRestart()) {
+          global::errprintf_P(PSTR("global:HandleWifiCheck: Disconnected: REBOOT\n"));
+          global::RebootController("wifilost");
+          _delay(1000);
+        }
+      }
+      /* Without a network set up there is nothing to fail (setup by access point or WPS) */
+      if (global::GetWifiSSID() == NULL || global::GetWifiSSID()[0] == '\0')
+        s_tStaLostCount = millis();
+      if ((millis() - s_tStaLostCount) > DEFAULT_WIFI_CONNECT_TIMEOUT) {
+        s_tStaLostCount = millis();
+        global::g_timeWIFITryConnectCount++;
+        if ((global::g_timeWIFITryConnectCount > DEFAULT_WIFI_REBOOT_AFTER_FAILS &&
+             global::GetWifiFailHandling() == WIFI_FAIL_RECONNECTREBOOT && !global::HoldWifiRestart()) ||
+            global::g_timeWIFITryConnectCount > DEFAULT_WIFI_FORCE_REBOOT_AFTER_FAILS) {
+          global::errprintf_P(PSTR("global:HandleWifiCheck: Reconnect failed %d times, REBOOT\n"), (int)global::g_timeWIFITryConnectCount);
+          global::RebootController("wififails");
+          _delay(1000);
+        }
+      }
+      /* The access point refused or was not found: next try after 3 s, not only after the timeout */
+      if (s_bStaFailed && (millis() - global::g_timeWIFITryConnect) > 3000) {
+        s_bStaFailed = false;
+        global::SetWifiTryConnect(false);
+        global::SetWifiTryReConnect(false);
+      }
+      if (!global::GetWifiTryConnect() && !global::GetWifiTryReConnect()) {
+        if (s_bStaStuck || (int)WiFi.status() == 254 /* WL_STOPPED */) {
+          s_bStaStuck = false;
+          _DBGPRINTF(PSTR("global:HandleWifiCheck: FORCE DISCONNECT!\n"));
+          global::WIFIDisconnect(NULL);
+        }
 
-          // Set Mode if needed
-          global::HandleWifiMode();
-                    
-          // Check if WIFI is configured
-          if (  global::GetWifiSSID() == NULL || 
-                global::GetWifiPassword() == NULL ||
-                strlen(global::GetWifiSSID()) == 0 ){
-            /* WIFI SSID/KEY Not Configured */
-            _DBGPRINTF(PSTR("global:HandleWifiCheck: WIFI SSID or KEY not configured ...\n"));
+        // Set Mode if needed
+        global::HandleWifiMode();
                   
-            if (  global::GetForceWifiTryWPS() == true ) {
-              /* Force WPS first time */
-              _DBGPRINTF(PSTR("global:HandleWifiCheck: First Loop, forcing WPS Mode once ...\n"));
-              global::SetWifiTryWPS(true);
-              global::SetWifiTryConnect(false);
-              global::SetWifiTryReConnect(false);
-
-              /* We need to disconnect WIFI in anycase */
-              global::WIFIDisconnect(NULL);
-              // Set Mode if needed
-              global::HandleWifiMode();
-            } else {
-              _DBGPRINTF(PSTR("global:HandleWifiCheck: ForceWifiTryWPS=false...\n"));
-            }
-          } else {
-            // Toggle control LED On
-            global::ToggleCtlLedOn(); 
-
-#if defined(WIFI_SETSLEEP)
-            // Disable WIFI Sleeps!
-            WiFi.setSleep(false);
-#endif
-
-            /* Try WIFI Connect */
-            global::ApplyWifiRadioOptions();
-            _DBGPRINTF(PSTR("global:HandleWifiCheck: try WIFI connecting to %s (key %d chars)...\n"), global::GetWifiSSID(), (int) strlen(global::GetWifiPassword()));
-            WiFi.begin(global::GetWifiSSID(), global::GetWifiPassword());
-
-            global::SetWifiTryConnect(true);
-            global::g_timeWIFITryConnect = millis();
-          }
-
-          // Force WPS Done
-          global::SetForceWifiTryWPS(false);
-        } else {
-          // Toggle control LED
-          global::ToggleCtlLed(255,128,0); 
-
-          // Do fancy LED blink stuff
-          unsigned long timePassed = (millis() - global::g_timeButtonPressed); 
-          if (timePassed > 0) {
-            if ((timePassed / 500) % 2 == 0) {
-              global::TogglePwrLed(48,192,255); 
-            }
-          }
-           
-          // Check for timeout
-          if ( (millis() - global::g_timeWIFITryConnect) > DEFAULT_WIFI_CONNECT_TIMEOUT) {
-            _DBGPRINTF(PSTR("global:HandleWifiCheck: WIFI timeout connecting to %s (key %d chars), retry ...\n"), global::GetWifiSSID(), (int) strlen(global::GetWifiPassword()));
+        // Check if WIFI is configured
+        if (  global::GetWifiSSID() == NULL || 
+              global::GetWifiPassword() == NULL ||
+              strlen(global::GetWifiSSID()) == 0 ){
+          /* WIFI SSID/KEY Not Configured */
+          _DBGPRINTF(PSTR("global:HandleWifiCheck: WIFI SSID or KEY not configured ...\n"));
+                
+          if (  global::GetForceWifiTryWPS() == true ) {
+            /* Force WPS first time */
+            _DBGPRINTF(PSTR("global:HandleWifiCheck: First Loop, forcing WPS Mode once ...\n"));
+            global::SetWifiTryWPS(true);
             global::SetWifiTryConnect(false);
             global::SetWifiTryReConnect(false);
+
+            /* We need to disconnect WIFI in anycase */
+            global::WIFIDisconnect(NULL);
+            // Set Mode if needed
+            global::HandleWifiMode();
+          } else {
+            _DBGPRINTF(PSTR("global:HandleWifiCheck: ForceWifiTryWPS=false...\n"));
           }
+        } else {
+          // Toggle control LED On
+          global::ToggleCtlLedOn(); 
+
+#if defined(WIFI_SETSLEEP)
+          // Disable WIFI Sleeps!
+          WiFi.setSleep(false);
+#endif
+
+          /* Try WIFI Connect */
+          global::ApplyWifiRadioOptions();
+          _DBGPRINTF(PSTR("global:HandleWifiCheck: try WIFI connecting to %s (key %d chars)...\n"), global::GetWifiSSID(), (int) strlen(global::GetWifiPassword()));
+          s_bStaFailed = false;
+          WiFi.begin(global::GetWifiSSID(), global::GetWifiPassword());
+
+          global::SetWifiTryConnect(true);
+          global::g_timeWIFITryConnect = millis();
+        }
+
+        // Force WPS Done
+        global::SetForceWifiTryWPS(false);
+      } else {
+        // Toggle control LED
+        global::ToggleCtlLed(255,128,0); 
+
+        // Do fancy LED blink stuff
+        unsigned long timePassed = (millis() - global::g_timeButtonPressed); 
+        if (timePassed > 0) {
+          if ((timePassed / 500) % 2 == 0) {
+            global::TogglePwrLed(48,192,255); 
+          }
+        }
+         
+        // Check for timeout
+        if ( (millis() - global::g_timeWIFITryConnect) > DEFAULT_WIFI_CONNECT_TIMEOUT) {
+          _DBGPRINTF(PSTR("global:HandleWifiCheck: WIFI timeout connecting to %s (key %d chars), retry ...\n"), global::GetWifiSSID(), (int) strlen(global::GetWifiPassword()));
+          s_bStaStuck = true;     /* no answer at all: WiFi off and on before the next try */
+          global::SetWifiTryConnect(false);
+          global::SetWifiTryReConnect(false);
         }
       }
     }
@@ -948,6 +1168,13 @@ void global::SetWifiSSID(char* pszNew, bool bEpprom) {
   // Store into EEPROM
   if (bEpprom)
     global::m_pEepromHelper->SetSettingString(WLAN_SSID_START, global::m_wifi_ssid, WLAN_SSID_MAX);
+  /* Saved by WPS, serial, provisioning: this is the main network now, a try is over */
+  if (bEpprom) {
+    std::lock_guard<std::mutex> lock(s_wifiSwitchMutex);
+    s_wifiMain.Set(global::m_wifi_ssid, "");
+    s_wifiSwitch.Cancel(millis());
+    s_pszSwitchState = "";
+  }
 }
 
 void global::SetWifiPassword(char* pszNew, bool bEpprom) {
@@ -964,6 +1191,10 @@ void global::SetWifiPassword(char* pszNew, bool bEpprom) {
   // Store into EEPROM
   if (bEpprom)
     global::m_pEepromHelper->SetSettingString(WLAN_KEY_START, global::m_wifi_password, WLAN_KEY_MAX);
+  if (bEpprom) {
+    std::lock_guard<std::mutex> lock(s_wifiSwitchMutex);
+    strlcpy(s_wifiMain.key, global::m_wifi_password, sizeof(s_wifiMain.key));
+  }
 }
 
 void global::SetDeviceAPssid(char* pszNew, bool bEpprom) {
