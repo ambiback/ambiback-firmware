@@ -1,0 +1,37 @@
+AGENTS.md
+  s_8c11a9493c76b3::t_87db271b1b9d83 205,320-322,417
+ambiwebserver_api.cpp
+  s_8c11a9493c76b3::t_504ccb89eecccf 24,2174-2179
+camprocessor.cpp
+  s_8c11a9493c76b3::t_98f8411941f9fd 12-16,18-21,24-25,34,42,48,51-53,59,960-969,981,1042,1063,1181-1182,1206-1209,1238-1241,1301-1306,1314-1316
+camtask.h
+  s_8c11a9493c76b3::t_cade58a644b691 4-5,12-13
+global.cpp
+  s_8c11a9493c76b3::t_1f80bdc2ad600b 1182-1186
+globalincludes.h
+  s_8c11a9493c76b3::t_6d9b01428d00ab 723-724,993-996
+src/tjpgd/tjpgd.c
+  s_8c11a9493c76b3::t_3301f6e3b23b02 1-1448
+src/tjpgd/tjpgd.h
+  s_8c11a9493c76b3::t_c786d858b1abf6 1-102
+src/tjpgd/tjpgdcnf.h
+  s_8c11a9493c76b3::t_75288ab0facb29 1-14
+tests/tjpgd_test.cpp
+  s_8c11a9493c76b3::t_b713c5b852842c 1-72
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "afa0f2627873208344b918efe7199a1fd0d83b18",
+  "prompts": {},
+  "sessions": {
+    "s_8c11a9493c76b3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b062a2f8-b720-486c-8cd4-099a582d0e86",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Andre Lorbach <1675286+alorbach@users.noreply.github.com>"
+    }
+  }
+}
